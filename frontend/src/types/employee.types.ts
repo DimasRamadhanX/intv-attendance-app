@@ -18,6 +18,8 @@ export interface Employee {
   department: Department | null;
   hireDate: string | null;
   isActive: boolean;
+  latitude: number | null;
+  longitude: number | null;
   user: EmployeeUser | null;
 }
 
@@ -37,6 +39,8 @@ export interface CreateEmployeePayload {
   departmentId: number | null;
   position: string | null;
   hireDate: string | null;
+  latitude: number | null;
+  longitude: number | null;
 }
 
 export interface UpdateEmployeePayload {
@@ -47,5 +51,7 @@ export interface UpdateEmployeePayload {
   hireDate: string | null;
   role: UserRole;
   isActive: boolean;
+  latitude: number | null;
+  longitude: number | null;
 }
 

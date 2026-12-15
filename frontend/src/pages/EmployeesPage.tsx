@@ -173,6 +173,7 @@ export function EmployeesPage() {
               <th>Email</th>
               <th>Departemen</th>
               <th>Jabatan</th>
+              <th>Lokasi</th>
               <th>Role</th>
               <th>Status</th>
               <th className="col-action">Aksi</th>
@@ -181,13 +182,13 @@ export function EmployeesPage() {
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={8} className="muted">
+                <td colSpan={9} className="muted">
                   Memuat data...
                 </td>
               </tr>
             ) : data.items.length === 0 ? (
               <tr>
-                <td colSpan={8} className="muted">
+                <td colSpan={9} className="muted">
                   Data karyawan tidak ditemukan.
                 </td>
               </tr>
@@ -199,6 +200,24 @@ export function EmployeesPage() {
                   <td>{employee.user?.email ?? '-'}</td>
                   <td>{employee.department?.name ?? '-'}</td>
                   <td>{employee.position ?? '-'}</td>
+                  <td className="tabular">
+                    {employee.latitude !== null &&
+                    employee.latitude !== undefined &&
+                    employee.longitude !== null &&
+                    employee.longitude !== undefined ? (
+                      <a
+                        href={`https://www.openstreetmap.org/?mlat=${employee.latitude}&mlon=${employee.longitude}#map=16/${employee.latitude}/${employee.longitude}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        title="Buka lokasi di OpenStreetMap"
+                      >
+                        {employee.latitude.toFixed(6)},{' '}
+                        {employee.longitude.toFixed(6)}
+                      </a>
+                    ) : (
+                      '-'
+                    )}
+                  </td>
                   <td>{employee.user?.role ?? '-'}</td>
                   <td>
                     <span

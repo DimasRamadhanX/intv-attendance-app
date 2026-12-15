@@ -7,7 +7,7 @@ export function LoginPage() {
   const { login, isAuthenticated } = useAuth();
   const navigate = useNavigate();
 
-  const [email, setEmail] = useState('hr@example.com');
+  const [email, setEmail] = useState('catherine@hr.co.id');
   const [password, setPassword] = useState('Password123!');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -64,6 +64,10 @@ export function LoginPage() {
         <button type="submit" disabled={submitting}>
           {submitting ? 'Memproses...' : 'Masuk'}
         </button>
+        <p className="login-hint">
+          Akun demo &mdash; HRD: catherine@hr.co.id &middot; Karyawan:
+          gwenyth@hr.co.id
+        </p>
       </form>
     </div>
   );

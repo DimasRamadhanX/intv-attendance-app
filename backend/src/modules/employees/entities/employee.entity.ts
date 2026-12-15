@@ -39,4 +39,16 @@ export class Employee extends BaseEntity {
 
   @Column({ name: 'is_active', type: 'boolean', default: true })
   isActive!: boolean;
+
+  /**
+   * Titik lokasi GIS native MySQL (`POINT SRID 4326`, latitude lalu longitude).
+   * Tidak pernah di-select langsung oleh TypeORM; service membaca/menulis
+   * lewat `ST_Latitude`/`ST_Longitude` dan `POINT_SQL_EXPRESSION`.
+   */
+  @Column({ type: 'point', nullable: true, select: false })
+  location?: string | null;
+
+  /** Properti turunan (bukan kolom) yang diisi service saat membaca data. */
+  latitude?: number | null;
+  longitude?: number | null;
 }

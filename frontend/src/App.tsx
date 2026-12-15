@@ -33,7 +33,9 @@ export function App() {
             <Route path={APP_ROUTES.FORBIDDEN} element={<ForbiddenPage />} />
             <Route element={<AppLayout />}>
               <Route path={APP_ROUTES.HOME} element={<HomeRedirect />} />
-              <Route path={APP_ROUTES.ATTENDANCE} element={<AttendancePage />} />
+              <Route element={<ProtectedRoute allowedRoles={[USER_ROLES.EMPLOYEE]} />}>
+                <Route path={APP_ROUTES.ATTENDANCE} element={<AttendancePage />} />
+              </Route>
               <Route element={<ProtectedRoute allowedRoles={[USER_ROLES.HR_ADMIN]} />}>
                 <Route path={APP_ROUTES.MONITORING} element={<MonitoringPage />} />
                 <Route path={APP_ROUTES.SCHEDULES} element={<SchedulesPage />} />

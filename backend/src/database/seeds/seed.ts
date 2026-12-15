@@ -10,6 +10,7 @@ import {
   PunchType,
 } from '../../common/constants/attendance.constant';
 import { UserRole } from '../../common/constants/roles.constant';
+import { POINT_SQL_EXPRESSION } from '../../common/utils/geo.util';
 import { UPLOAD_DIR } from '../../common/utils/multer.config';
 import { AttendanceLog } from '../../modules/attendances/entities/attendance-log.entity';
 import { Attendance } from '../../modules/attendances/entities/attendance.entity';
@@ -30,6 +31,8 @@ interface SeedAccount {
   position: string;
   departmentCode: string;
   hireDate: string;
+  latitude?: number;
+  longitude?: number;
 }
 
 const DEPARTMENTS = [
@@ -82,6 +85,28 @@ const SHIFTS = [
 ];
 
 const ACCOUNTS: SeedAccount[] = [
+  {
+    email: 'catherine@hr.co.id',
+    role: UserRole.HR_ADMIN,
+    employeeCode: 'HR-002',
+    fullName: 'Catherine',
+    position: 'HRD Manager',
+    departmentCode: 'HR',
+    hireDate: '2022-06-01',
+    latitude: -6.2088,
+    longitude: 106.8456,
+  },
+  {
+    email: 'gwenyth@hr.co.id',
+    role: UserRole.EMPLOYEE,
+    employeeCode: 'EMP-005',
+    fullName: 'Gwenyth',
+    position: 'HR Staff',
+    departmentCode: 'HR',
+    hireDate: '2025-02-03',
+    latitude: -6.2115,
+    longitude: 106.8472,
+  },
   {
     email: 'hr@example.com',
     role: UserRole.HR_ADMIN,
@@ -209,6 +234,7 @@ export class SeedService implements OnApplicationBootstrap {
         withDeleted: true,
       });
       if (existingUser) {
+        await this.ensureSeedLocation(existingUser.id, account);
         continue;
       }
 
@@ -233,7 +259,36 @@ export class SeedService implements OnApplicationBootstrap {
           isActive: true,
         }),
       );
+
+      await this.ensureSeedLocation(user.id, account);
     }
+  }
+
+  private async ensureSeedLocation(
+    userId: number,
+    account: SeedAccount,
+  ): Promise<void> {
+    if (account.latitude === undefined || account.longitude === undefined) {
+      return;
+    }
+    const employee = await this.employeeRepository.findOne({
+      where: { userId },
+    });
+    if (!employee) {
+      return;
+    }
+    const rows = await this.employeeRepository.query<
+      Array<{ has_location: number | string | null }>
+    >('SELECT location IS NOT NULL AS has_location FROM employees WHERE id = ?', [
+      employee.id,
+    ]);
+    if (rows[0] && Number(rows[0].has_location) === 1) {
+      return;
+    }
+    await this.employeeRepository.manager.query(
+      `UPDATE employees SET location = ${POINT_SQL_EXPRESSION} WHERE id = ?`,
+      [account.longitude, account.latitude, employee.id],
+    );
   }
 
   private async seedSchedules(shifts: Map<string, Shift>): Promise<void> {
@@ -368,6 +423,7 @@ export class SeedService implements OnApplicationBootstrap {
       'EMP-002': { clockIn: '08:27', clockOut: '17:03' },
       'EMP-003': { clockIn: '22:01', clockOut: '06:03' },
       'EMP-004': null,
+      'EMP-005': { clockIn: '08:05', clockOut: '17:01' },
     };
 
     for (const schedule of schedules) {

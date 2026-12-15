@@ -35,16 +35,90 @@ export function EmployeeFormModal({
   );
   const [position, setPosition] = useState(employee?.position ?? '');
   const [hireDate, setHireDate] = useState(employee?.hireDate ?? '');
+  const [latitude, setLatitude] = useState(
+    employee?.latitude !== null && employee?.latitude !== undefined
+      ? String(employee.latitude)
+      : '',
+  );
+  const [longitude, setLongitude] = useState(
+    employee?.longitude !== null && employee?.longitude !== undefined
+      ? String(employee.longitude)
+      : '',
+  );
+  const [locating, setLocating] = useState(false);
   const [isActive, setIsActive] = useState(employee?.isActive ?? true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
+  const parsedLatitude = latitude.trim() === '' ? null : Number(latitude);
+  const parsedLongitude = longitude.trim() === '' ? null : Number(longitude);
+  const hasValidLocation =
+    parsedLatitude !== null &&
+    parsedLongitude !== null &&
+    Number.isFinite(parsedLatitude) &&
+    Number.isFinite(parsedLongitude) &&
+    Math.abs(parsedLatitude) <= 90 &&
+    Math.abs(parsedLongitude) <= 180;
+  const mapEmbedUrl = hasValidLocation
+    ? `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(
+        [
+          (parsedLongitude as number) - 0.005,
+          (parsedLatitude as number) - 0.005,
+          (parsedLongitude as number) + 0.005,
+          (parsedLatitude as number) + 0.005,
+        ].join(','),
+      )}&layer=mapnik&marker=${parsedLatitude}%2C${parsedLongitude}`
+    : '';
+  const osmUrl = hasValidLocation
+    ? `https://www.openstreetmap.org/?mlat=${parsedLatitude}&mlon=${parsedLongitude}#map=16/${parsedLatitude}/${parsedLongitude}`
+    : '';
+
+  const handleUseCurrentLocation = () => {
+    if (!('geolocation' in navigator)) {
+      setError('Browser tidak mendukung pengambilan lokasi.');
+      return;
+    }
+    setLocating(true);
+    setError('');
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setLatitude(position.coords.latitude.toFixed(6));
+        setLongitude(position.coords.longitude.toFixed(6));
+        setLocating(false);
+      },
+      () => {
+        setError('Gagal mengambil lokasi saat ini. Periksa izin lokasi browser.');
+        setLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  };
+
+  const handleClearLocation = () => {
+    setLatitude('');
+    setLongitude('');
+  };
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    setSaving(true);
     setError('');
 
+    const hasLatitude = latitude.trim() !== '';
+    const hasLongitude = longitude.trim() !== '';
+    if (hasLatitude !== hasLongitude) {
+      setError('Isi latitude dan longitude bersamaan.');
+      return;
+    }
+    if ((hasLatitude || hasLongitude) && !hasValidLocation) {
+      setError('Koordinat lokasi tidak valid.');
+      return;
+    }
+
+    setSaving(true);
     const departmentValue = departmentId ? Number(departmentId) : null;
+    const locationPayload = hasValidLocation
+      ? { latitude: Number(latitude), longitude: Number(longitude) }
+      : { latitude: null, longitude: null };
 
     try {
       if (employee) {
@@ -56,6 +130,7 @@ export function EmployeeFormModal({
           hireDate: hireDate || null,
           role,
           isActive,
+          ...locationPayload,
         };
         await api.patch(`${API_ENDPOINTS.EMPLOYEES}/${employee.id}`, payload);
       } else {
@@ -68,6 +143,7 @@ export function EmployeeFormModal({
           departmentId: departmentValue,
           position: position.trim() || null,
           hireDate: hireDate || null,
+          ...locationPayload,
         };
         await api.post(API_ENDPOINTS.EMPLOYEES, payload);
       }
@@ -157,6 +233,79 @@ export function EmployeeFormModal({
             onChange={(event) => setHireDate(event.target.value)}
           />
         </label>
+        <div className="field-full location-section">
+          <div className="location-header">
+            <span>Lokasi (GIS Point)</span>
+            <div className="location-actions">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={handleUseCurrentLocation}
+                disabled={locating}
+              >
+                {locating ? 'Mengambil lokasi...' : 'Gunakan lokasi saat ini'}
+              </button>
+              {(latitude || longitude) && (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={handleClearLocation}
+                >
+                  Hapus lokasi
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="location-inputs">
+            <label className="field">
+              <span>Latitude</span>
+              <input
+                type="number"
+                step="any"
+                min={-90}
+                max={90}
+                value={latitude}
+                onChange={(event) => setLatitude(event.target.value)}
+                placeholder="-6.208800"
+              />
+            </label>
+            <label className="field">
+              <span>Longitude</span>
+              <input
+                type="number"
+                step="any"
+                min={-180}
+                max={180}
+                value={longitude}
+                onChange={(event) => setLongitude(event.target.value)}
+                placeholder="106.845600"
+              />
+            </label>
+          </div>
+          {hasValidLocation ? (
+            <>
+              <iframe
+                className="map-preview"
+                title="Pratinjau lokasi pada peta"
+                src={mapEmbedUrl}
+                loading="lazy"
+              />
+              <a
+                className="map-link"
+                href={osmUrl}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Buka di OpenStreetMap
+              </a>
+            </>
+          ) : (
+            <p className="field-hint">
+              Isi latitude dan longitude, atau gunakan lokasi saat ini untuk
+              menampilkan titik pada peta.
+            </p>
+          )}
+        </div>
         <label className="field">
           <span>Role</span>
           <select

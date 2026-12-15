@@ -1,12 +1,19 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import { UserRole } from '../../common/constants/roles.constant';
+import {
+  GeoPoint,
+  isValidLatitude,
+  isValidLongitude,
+  POINT_SQL_EXPRESSION,
+} from '../../common/utils/geo.util';
 import { Department } from '../departments/entities/department.entity';
 import { User } from '../users/entities/user.entity';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
@@ -44,9 +51,10 @@ export class EmployeesService {
 
     await this.ensureDepartmentExists(dto.departmentId);
 
+    const location = this.resolveLocation(dto.latitude, dto.longitude);
     const passwordHash = await bcrypt.hash(dto.password, 10);
 
-    return this.dataSource.transaction(async (manager) => {
+    const employeeId = await this.dataSource.transaction(async (manager) => {
       const user = manager.create(User, {
         email: normalizedEmail,
         passwordHash,
@@ -66,9 +74,13 @@ export class EmployeesService {
       });
       const savedEmployee = await manager.save(Employee, employee);
 
-      savedEmployee.user = savedUser;
-      return savedEmployee;
+      if (location.point) {
+        await this.saveLocation(manager, savedEmployee.id, location.point);
+      }
+      return savedEmployee.id;
     });
+
+    return this.findOne(employeeId);
   }
 
   async findAll(query: QueryEmployeeDto): Promise<{
@@ -106,6 +118,7 @@ export class EmployeesService {
     }
 
     const [items, total] = await qb.getManyAndCount();
+    await this.attachLocations(items);
     return { items, total, page, limit };
   }
 
@@ -117,6 +130,7 @@ export class EmployeesService {
     if (!employee) {
       throw new NotFoundException('Data karyawan tidak ditemukan');
     }
+    await this.attachLocations([employee]);
     return employee;
   }
 
@@ -129,6 +143,7 @@ export class EmployeesService {
 
   async update(id: number, dto: UpdateEmployeeDto): Promise<Employee> {
     const employee = await this.findOne(id);
+    const location = this.resolveLocation(dto.latitude, dto.longitude);
 
     if (dto.employeeCode && dto.employeeCode.trim() !== employee.employeeCode) {
       const duplicateCode = await this.employeeRepository.findOne({
@@ -157,7 +172,7 @@ export class EmployeesService {
       employee.isActive = dto.isActive;
     }
 
-    return this.dataSource.transaction(async (manager) => {
+    await this.dataSource.transaction(async (manager) => {
       if (employee.userId && (dto.role !== undefined || dto.isActive !== undefined)) {
         const user = await manager.findOne(User, { where: { id: employee.userId } });
         if (user) {
@@ -172,8 +187,77 @@ export class EmployeesService {
       }
 
       await manager.save(Employee, employee);
-      return this.findOne(id);
+      if (location.provided) {
+        await this.saveLocation(manager, employee.id, location.point);
+      }
     });
+
+    return this.findOne(id);
+  }
+
+  private resolveLocation(
+    latitude: number | null | undefined,
+    longitude: number | null | undefined,
+  ): { provided: boolean; point: GeoPoint | null } {
+    const hasAnyLatitude = latitude !== undefined;
+    const hasAnyLongitude = longitude !== undefined;
+    if (!hasAnyLatitude && !hasAnyLongitude) {
+      return { provided: false, point: null };
+    }
+    if (hasAnyLatitude !== hasAnyLongitude) {
+      throw new BadRequestException('Latitude dan longitude harus diisi bersamaan');
+    }
+    if (latitude === null && longitude === null) {
+      return { provided: true, point: null };
+    }
+    if (typeof latitude !== 'number' || typeof longitude !== 'number') {
+      throw new BadRequestException('Latitude dan longitude harus diisi bersamaan');
+    }
+    if (!isValidLatitude(latitude) || !isValidLongitude(longitude)) {
+      throw new BadRequestException('Koordinat lokasi tidak valid');
+    }
+    return { provided: true, point: { latitude, longitude } };
+  }
+
+  private async saveLocation(
+    manager: EntityManager,
+    employeeId: number,
+    point: GeoPoint | null,
+  ): Promise<void> {
+    if (point === null) {
+      await manager.query('UPDATE employees SET location = NULL WHERE id = ?', [
+        employeeId,
+      ]);
+      return;
+    }
+    await manager.query(
+      `UPDATE employees SET location = ${POINT_SQL_EXPRESSION} WHERE id = ?`,
+      [point.longitude, point.latitude, employeeId],
+    );
+  }
+
+  private async attachLocations(employees: Employee[]): Promise<void> {
+    if (employees.length === 0) {
+      return;
+    }
+    const ids = employees.map((employee) => employee.id);
+    const placeholders = ids.map(() => '?').join(', ');
+    const rows = await this.employeeRepository.query<
+      Array<{
+        id: number;
+        latitude: string | number | null;
+        longitude: string | number | null;
+      }>
+    >(
+      `SELECT id, ST_Latitude(location) AS latitude, ST_Longitude(location) AS longitude FROM employees WHERE id IN (${placeholders})`,
+      ids,
+    );
+    const byId = new Map(rows.map((row) => [Number(row.id), row]));
+    for (const employee of employees) {
+      const row = byId.get(employee.id);
+      employee.latitude = toCoordinate(row?.latitude);
+      employee.longitude = toCoordinate(row?.longitude);
+    }
   }
 
   private async ensureDepartmentExists(
@@ -189,4 +273,11 @@ export class EmployeesService {
       throw new NotFoundException('Departemen tidak ditemukan');
     }
   }
+}
+
+function toCoordinate(value: string | number | null | undefined): number | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  return Number(Number(value).toFixed(7));
 }
