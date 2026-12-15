@@ -29,6 +29,8 @@ services:
         condition: service_healthy
     environment:
       PORT: 3000
+      # Samakan zona waktu agar tanggal absensi/roster konsisten WIB.
+      TZ: Asia/Jakarta
       DB_HOST: ${DB_HOST}
       DB_PORT: 3306
       DB_USERNAME: ${DB_USERNAME}

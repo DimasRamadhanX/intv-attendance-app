@@ -5,7 +5,10 @@ export const APP_ROUTES = {
   HOME: '/',
   ATTENDANCE: '/attendance',
   MONITORING: '/monitoring',
+  SCHEDULES: '/schedules',
   EMPLOYEES: '/employees',
+  SHIFTS: '/shifts',
+  DEPARTMENTS: '/departments',
   FORBIDDEN: '/403',
 } as const;
 
@@ -18,7 +21,10 @@ export interface NavItem {
 export const NAV_ITEMS: NavItem[] = [
   { label: 'Presensi', to: APP_ROUTES.ATTENDANCE, roles: [USER_ROLES.EMPLOYEE] },
   { label: 'Monitoring', to: APP_ROUTES.MONITORING, roles: [USER_ROLES.HR_ADMIN] },
+  { label: 'Jadwal', to: APP_ROUTES.SCHEDULES, roles: [USER_ROLES.HR_ADMIN] },
   { label: 'Karyawan', to: APP_ROUTES.EMPLOYEES, roles: [USER_ROLES.HR_ADMIN] },
+  { label: 'Shift', to: APP_ROUTES.SHIFTS, roles: [USER_ROLES.HR_ADMIN] },
+  { label: 'Departemen', to: APP_ROUTES.DEPARTMENTS, roles: [USER_ROLES.HR_ADMIN] },
 ];
 
 export const API_ENDPOINTS = {
@@ -28,4 +34,10 @@ export const API_ENDPOINTS = {
   ADMIN_CHECK: '/auth/admin-check',
   EMPLOYEES: '/employees',
   DEPARTMENTS: '/departments',
+  SHIFTS: '/shifts',
+  SCHEDULES: '/schedules',
+  SCHEDULES_BULK: '/schedules/bulk',
+  MONITORING_ATTENDANCES: '/monitoring/attendances',
+  monitoringLogs: (employeeId: number) =>
+    `/monitoring/attendances/${employeeId}/logs`,
 } as const;

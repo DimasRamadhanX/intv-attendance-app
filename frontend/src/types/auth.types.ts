@@ -1,4 +1,7 @@
 import { UserRole } from '../constants/roles';
+import { ApiEnvelope } from './api.types';
+
+export type { ApiEnvelope };
 
 export interface AuthUser {
   id: number | string;
@@ -11,10 +14,4 @@ export interface AuthUser {
 export interface LoginResponseData {
   accessToken: string;
   user: AuthUser;
-}
-
-export interface ApiEnvelope<T> {
-  success: boolean;
-  statusCode: number;
-  data: T;
 }

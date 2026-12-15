@@ -1,5 +1,6 @@
 import {
   IsBoolean,
+  IsDateString,
   IsEnum,
   IsInt,
   IsOptional,
@@ -27,6 +28,10 @@ export class UpdateEmployeeDto {
   @IsString()
   @MaxLength(100)
   position?: string | null;
+
+  @IsOptional()
+  @IsDateString()
+  hireDate?: string | null;
 
   @IsOptional()
   @IsEnum(UserRole)

@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, PipeTransform } from '@nestjs/common';
 import { memoryStorage } from 'multer';
 import { existsSync, mkdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
-import sharp from 'sharp';
+import { sharp } from './sharp.util';
 
 export const UPLOAD_DIR = join(__dirname, '..', '..', '..', 'uploads');
 export const ALLOWED_MIME_TYPES = new Set([

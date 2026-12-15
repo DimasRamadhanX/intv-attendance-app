@@ -5,10 +5,13 @@ import { USER_ROLES } from './constants/roles';
 import { APP_ROUTES } from './constants/routes';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AttendancePage } from './pages/AttendancePage';
+import { DepartmentsPage } from './pages/DepartmentsPage';
 import { EmployeesPage } from './pages/EmployeesPage';
 import { ForbiddenPage } from './pages/ForbiddenPage';
 import { LoginPage } from './pages/LoginPage';
 import { MonitoringPage } from './pages/MonitoringPage';
+import { SchedulesPage } from './pages/SchedulesPage';
+import { ShiftsPage } from './pages/ShiftsPage';
 
 function HomeRedirect() {
   const { user } = useAuth();
@@ -33,7 +36,10 @@ export function App() {
               <Route path={APP_ROUTES.ATTENDANCE} element={<AttendancePage />} />
               <Route element={<ProtectedRoute allowedRoles={[USER_ROLES.HR_ADMIN]} />}>
                 <Route path={APP_ROUTES.MONITORING} element={<MonitoringPage />} />
+                <Route path={APP_ROUTES.SCHEDULES} element={<SchedulesPage />} />
                 <Route path={APP_ROUTES.EMPLOYEES} element={<EmployeesPage />} />
+                <Route path={APP_ROUTES.SHIFTS} element={<ShiftsPage />} />
+                <Route path={APP_ROUTES.DEPARTMENTS} element={<DepartmentsPage />} />
               </Route>
             </Route>
           </Route>

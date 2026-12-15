@@ -1,4 +1,5 @@
 import {
+  IsDateString,
   IsEmail,
   IsEnum,
   IsInt,
@@ -40,4 +41,8 @@ export class CreateEmployeeDto {
   @IsString()
   @MaxLength(100)
   position?: string;
+
+  @IsOptional()
+  @IsDateString()
+  hireDate?: string | null;
 }

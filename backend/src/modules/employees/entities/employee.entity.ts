@@ -33,4 +33,10 @@ export class Employee extends BaseEntity {
 
   @Column({ type: 'varchar', length: 100, nullable: true })
   position!: string | null;
+
+  @Column({ name: 'hire_date', type: 'date', nullable: true })
+  hireDate!: string | null;
+
+  @Column({ name: 'is_active', type: 'boolean', default: true })
+  isActive!: boolean;
 }
