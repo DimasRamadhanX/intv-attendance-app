@@ -1,4 +1,5 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { DataTable, DataTableColumn } from '../components/common/DataTable';
 import { AttendanceDetailModal } from '../components/monitoring/AttendanceDetailModal';
 import { API_ENDPOINTS } from '../constants/routes';
 import { api, getErrorMessage } from '../lib/api';
@@ -17,7 +18,8 @@ import {
 import { Department } from '../types/department.types';
 import { Employee } from '../types/employee.types';
 
-const PAGE_SIZE = 10;
+const DEFAULT_LIMIT = 10;
+const PAGE_SIZE_OPTIONS = [10, 25, 50];
 
 const STATUS_OPTIONS: AttendanceStatus[] = [
   'PRESENT',
@@ -34,6 +36,12 @@ interface AttendanceGroup {
   employee: Employee;
   attendanceDate: string;
   records: AttendanceRecord[];
+}
+
+interface MonitoringRow {
+  record: AttendanceRecord;
+  groupSize: number;
+  isFirstInGroup: boolean;
 }
 
 function groupRecords(records: AttendanceRecord[]): AttendanceGroup[] {
@@ -79,7 +87,7 @@ export function MonitoringPage() {
     items: [],
     total: 0,
     page: 1,
-    limit: PAGE_SIZE,
+    limit: DEFAULT_LIMIT,
   });
   const [departments, setDepartments] = useState<Department[]>([]);
   const [startDate, setStartDate] = useState(dateInputFromToday(-6));
@@ -89,18 +97,33 @@ export function MonitoringPage() {
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(DEFAULT_LIMIT);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<AttendanceRecord | null>(null);
 
   const groups = useMemo(() => groupRecords(data.items), [data.items]);
 
+  const rows = useMemo<MonitoringRow[]>(() => {
+    const result: MonitoringRow[] = [];
+    for (const group of groups) {
+      group.records.forEach((record, index) => {
+        result.push({
+          record,
+          groupSize: group.records.length,
+          isFirstInGroup: index === 0,
+        });
+      });
+    }
+    return result;
+  }, [groups]);
+
   const loadAttendances = useCallback(async () => {
     try {
       setLoading(true);
       const params: Record<string, string | number> = {
         page,
-        limit: PAGE_SIZE,
+        limit,
       };
       if (startDate) params.startDate = startDate;
       if (endDate) params.endDate = endDate;
@@ -119,7 +142,7 @@ export function MonitoringPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, startDate, endDate, departmentFilter, statusFilter, search]);
+  }, [page, limit, startDate, endDate, departmentFilter, statusFilter, search]);
 
   useEffect(() => {
     loadAttendances();
@@ -145,7 +168,102 @@ export function MonitoringPage() {
     setSearch(searchInput.trim());
   };
 
-  const totalPages = Math.max(1, Math.ceil(data.total / PAGE_SIZE));
+  const handleLimitChange = (nextLimit: number) => {
+    setLimit(nextLimit);
+    setPage(1);
+  };
+
+  const groupCellProps = (row: MonitoringRow) =>
+    row.isFirstInGroup ? { rowSpan: row.groupSize } : undefined;
+
+  const columns: DataTableColumn<MonitoringRow>[] = [
+    {
+      key: 'employee',
+      header: 'Karyawan',
+      skipCell: (row) => !row.isFirstInGroup,
+      cellProps: groupCellProps,
+      render: ({ record }) => (
+        <>
+          <strong>{record.employee.fullName}</strong>
+          <span className="muted tabular">{record.employee.employeeCode}</span>
+        </>
+      ),
+    },
+    {
+      key: 'department',
+      header: 'Departemen',
+      skipCell: (row) => !row.isFirstInGroup,
+      cellProps: groupCellProps,
+      render: ({ record }) => record.employee.department?.name ?? '-',
+    },
+    {
+      key: 'date',
+      header: 'Tanggal',
+      className: 'tabular',
+      skipCell: (row) => !row.isFirstInGroup,
+      cellProps: groupCellProps,
+      render: ({ record }) => formatDate(record.attendanceDate),
+    },
+    {
+      key: 'shift',
+      header: 'Shift',
+      className: 'tabular',
+      render: ({ record }) =>
+        record.schedule?.shift ? (
+          <>
+            <strong>{record.schedule.shift.code}</strong>
+            <span className="muted">
+              {formatTime(record.schedule.shift.startTime)}-
+              {formatTime(record.schedule.shift.endTime)}
+            </span>
+          </>
+        ) : (
+          '-'
+        ),
+    },
+    {
+      key: 'clockIn',
+      header: 'Clock-In',
+      className: 'tabular',
+      render: ({ record }) => formatTimeOfDate(record.clockIn),
+    },
+    {
+      key: 'clockOut',
+      header: 'Clock-Out',
+      className: 'tabular',
+      render: ({ record }) =>
+        `${formatTimeOfDate(record.clockOut)}${
+          isClockOutNextDay(record.attendanceDate, record.clockOut) ? ' +1d' : ''
+        }`,
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: ({ record }) => (
+        <span className={`badge badge-${record.status.toLowerCase()}`}>
+          {record.status}
+          {record.status === 'LATE' && record.lateMinutes > 0
+            ? ` +${record.lateMinutes}m`
+            : ''}
+        </span>
+      ),
+    },
+    {
+      key: 'actions',
+      header: 'Aksi',
+      headerClassName: 'col-action',
+      className: 'col-action',
+      render: ({ record }) => (
+        <button
+          type="button"
+          className="btn btn-link"
+          onClick={() => setSelected(record)}
+        >
+          Detail
+        </button>
+      ),
+    },
+  ];
 
   return (
     <section className="page">
@@ -215,125 +333,23 @@ export function MonitoringPage() {
 
       {error && <p className="form-error">{error}</p>}
 
-      <div className="card table-wrapper">
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Karyawan</th>
-              <th>Departemen</th>
-              <th>Tanggal</th>
-              <th>Shift</th>
-              <th>Clock-In</th>
-              <th>Clock-Out</th>
-              <th>Status</th>
-              <th className="col-action">Aksi</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={8} className="muted">
-                  Memuat data...
-                </td>
-              </tr>
-            ) : groups.length === 0 ? (
-              <tr>
-                <td colSpan={8} className="muted">
-                  Belum ada data presensi pada filter ini.
-                </td>
-              </tr>
-            ) : (
-              groups.map((group) =>
-                group.records.map((record, index) => (
-                  <tr key={record.id}>
-                    {index === 0 && (
-                      <>
-                        <td rowSpan={group.records.length}>
-                          <strong>{group.employee.fullName}</strong>
-                          <span className="muted tabular">
-                            {group.employee.employeeCode}
-                          </span>
-                        </td>
-                        <td rowSpan={group.records.length}>
-                          {group.employee.department?.name ?? '-'}
-                        </td>
-                        <td rowSpan={group.records.length} className="tabular">
-                          {formatDate(group.attendanceDate)}
-                        </td>
-                      </>
-                    )}
-                    <td className="tabular">
-                      {record.schedule?.shift ? (
-                        <>
-                          <strong>{record.schedule.shift.code}</strong>
-                          <span className="muted">
-                            {formatTime(record.schedule.shift.startTime)}-
-                            {formatTime(record.schedule.shift.endTime)}
-                          </span>
-                        </>
-                      ) : (
-                        '-'
-                      )}
-                    </td>
-                    <td className="tabular">
-                      {formatTimeOfDate(record.clockIn)}
-                    </td>
-                    <td className="tabular">
-                      {formatTimeOfDate(record.clockOut)}
-                      {isClockOutNextDay(record.attendanceDate, record.clockOut)
-                        ? ' +1d'
-                        : ''}
-                    </td>
-                    <td>
-                      <span
-                        className={`badge badge-${record.status.toLowerCase()}`}
-                      >
-                        {record.status}
-                        {record.status === 'LATE' && record.lateMinutes > 0
-                          ? ` +${record.lateMinutes}m`
-                          : ''}
-                      </span>
-                    </td>
-                    <td className="col-action">
-                      <button
-                        type="button"
-                        className="btn btn-link"
-                        onClick={() => setSelected(record)}
-                      >
-                        Detail
-                      </button>
-                    </td>
-                  </tr>
-                )),
-              )
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="pagination">
-        <span className="muted">
-          Halaman {page} dari {totalPages} &middot; total {data.total} baris
-        </span>
-        <div>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            disabled={page <= 1}
-            onClick={() => setPage((prev) => prev - 1)}
-          >
-            Sebelumnya
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            disabled={page >= totalPages}
-            onClick={() => setPage((prev) => prev + 1)}
-          >
-            Berikutnya
-          </button>
-        </div>
-      </div>
+      <DataTable
+        columns={columns}
+        rows={rows}
+        rowKey={(row) => row.record.id}
+        loading={loading}
+        loadingText="Memuat data..."
+        emptyText="Belum ada data presensi pada filter ini."
+        pagination={{
+          page,
+          limit,
+          total: data.total,
+          onPageChange: setPage,
+          itemLabel: 'baris',
+          pageSizeOptions: PAGE_SIZE_OPTIONS,
+          onLimitChange: handleLimitChange,
+        }}
+      />
 
       {selected && (
         <AttendanceDetailModal

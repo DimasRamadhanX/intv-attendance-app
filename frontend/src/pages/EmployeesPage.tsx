@@ -1,4 +1,5 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { DataTable, DataTableColumn } from '../components/common/DataTable';
 import { EmployeeFormModal } from '../components/employees/EmployeeFormModal';
 import { API_ENDPOINTS } from '../constants/routes';
 import { api, getErrorMessage } from '../lib/api';
@@ -6,14 +7,15 @@ import { ApiEnvelope } from '../types/api.types';
 import { Department } from '../types/department.types';
 import { Employee, EmployeeListResponse } from '../types/employee.types';
 
-const PAGE_SIZE = 10;
+const DEFAULT_LIMIT = 10;
+const PAGE_SIZE_OPTIONS = [10, 25, 50];
 
 export function EmployeesPage() {
   const [data, setData] = useState<EmployeeListResponse>({
     items: [],
     total: 0,
     page: 1,
-    limit: PAGE_SIZE,
+    limit: DEFAULT_LIMIT,
   });
   const [departments, setDepartments] = useState<Department[]>([]);
   const [searchInput, setSearchInput] = useState('');
@@ -21,6 +23,7 @@ export function EmployeesPage() {
   const [departmentFilter, setDepartmentFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(DEFAULT_LIMIT);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -32,7 +35,7 @@ export function EmployeesPage() {
       setLoading(true);
       const params: Record<string, string | number> = {
         page,
-        limit: PAGE_SIZE,
+        limit,
       };
       if (search) params.search = search;
       if (departmentFilter) params.departmentId = departmentFilter;
@@ -49,7 +52,7 @@ export function EmployeesPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, departmentFilter, statusFilter]);
+  }, [page, limit, search, departmentFilter, statusFilter]);
 
   useEffect(() => {
     loadEmployees();
@@ -111,7 +114,101 @@ export function EmployeesPage() {
     loadEmployees();
   };
 
-  const totalPages = Math.max(1, Math.ceil(data.total / PAGE_SIZE));
+  const handleLimitChange = (nextLimit: number) => {
+    setLimit(nextLimit);
+    setPage(1);
+  };
+
+  const columns: DataTableColumn<Employee>[] = [
+    {
+      key: 'employeeCode',
+      header: 'NIP',
+      className: 'tabular',
+      render: (employee) => employee.employeeCode,
+    },
+    {
+      key: 'fullName',
+      header: 'Nama',
+      render: (employee) => employee.fullName,
+    },
+    {
+      key: 'email',
+      header: 'Email',
+      render: (employee) => employee.user?.email ?? '-',
+    },
+    {
+      key: 'department',
+      header: 'Departemen',
+      render: (employee) => employee.department?.name ?? '-',
+    },
+    {
+      key: 'position',
+      header: 'Jabatan',
+      render: (employee) => employee.position ?? '-',
+    },
+    {
+      key: 'location',
+      header: 'Lokasi',
+      className: 'tabular',
+      render: (employee) =>
+        employee.latitude !== null &&
+        employee.latitude !== undefined &&
+        employee.longitude !== null &&
+        employee.longitude !== undefined ? (
+          <a
+            href={`https://www.openstreetmap.org/?mlat=${employee.latitude}&mlon=${employee.longitude}#map=16/${employee.latitude}/${employee.longitude}`}
+            target="_blank"
+            rel="noreferrer"
+            title="Buka lokasi di OpenStreetMap"
+          >
+            {employee.latitude.toFixed(6)},{' '}
+            {employee.longitude.toFixed(6)}
+          </a>
+        ) : (
+          '-'
+        ),
+    },
+    {
+      key: 'role',
+      header: 'Role',
+      render: (employee) => employee.user?.role ?? '-',
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (employee) => (
+        <span
+          className={`badge ${employee.isActive ? 'badge-present' : 'badge-off'}`}
+        >
+          {employee.isActive ? 'AKTIF' : 'NONAKTIF'}
+        </span>
+      ),
+    },
+    {
+      key: 'actions',
+      header: 'Aksi',
+      headerClassName: 'col-action',
+      className: 'col-action',
+      render: (employee) => (
+        <>
+          <button
+            type="button"
+            className="btn btn-link"
+            onClick={() => openEdit(employee)}
+          >
+            Ubah
+          </button>
+          <button
+            type="button"
+            className="btn btn-link"
+            onClick={() => toggleActive(employee)}
+          >
+            {employee.isActive ? 'Nonaktifkan' : 'Aktifkan'}
+          </button>
+        </>
+      ),
+    },
+  ];
 
   return (
     <section className="page">
@@ -164,114 +261,23 @@ export function EmployeesPage() {
       {error && <p className="form-error">{error}</p>}
       {notice && <p className="notice">{notice}</p>}
 
-      <div className="card table-wrapper">
-        <table className="table">
-          <thead>
-            <tr>
-              <th>NIP</th>
-              <th>Nama</th>
-              <th>Email</th>
-              <th>Departemen</th>
-              <th>Jabatan</th>
-              <th>Lokasi</th>
-              <th>Role</th>
-              <th>Status</th>
-              <th className="col-action">Aksi</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={9} className="muted">
-                  Memuat data...
-                </td>
-              </tr>
-            ) : data.items.length === 0 ? (
-              <tr>
-                <td colSpan={9} className="muted">
-                  Data karyawan tidak ditemukan.
-                </td>
-              </tr>
-            ) : (
-              data.items.map((employee) => (
-                <tr key={employee.id}>
-                  <td className="tabular">{employee.employeeCode}</td>
-                  <td>{employee.fullName}</td>
-                  <td>{employee.user?.email ?? '-'}</td>
-                  <td>{employee.department?.name ?? '-'}</td>
-                  <td>{employee.position ?? '-'}</td>
-                  <td className="tabular">
-                    {employee.latitude !== null &&
-                    employee.latitude !== undefined &&
-                    employee.longitude !== null &&
-                    employee.longitude !== undefined ? (
-                      <a
-                        href={`https://www.openstreetmap.org/?mlat=${employee.latitude}&mlon=${employee.longitude}#map=16/${employee.latitude}/${employee.longitude}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        title="Buka lokasi di OpenStreetMap"
-                      >
-                        {employee.latitude.toFixed(6)},{' '}
-                        {employee.longitude.toFixed(6)}
-                      </a>
-                    ) : (
-                      '-'
-                    )}
-                  </td>
-                  <td>{employee.user?.role ?? '-'}</td>
-                  <td>
-                    <span
-                      className={`badge ${employee.isActive ? 'badge-present' : 'badge-off'}`}
-                    >
-                      {employee.isActive ? 'AKTIF' : 'NONAKTIF'}
-                    </span>
-                  </td>
-                  <td className="col-action">
-                    <button
-                      type="button"
-                      className="btn btn-link"
-                      onClick={() => openEdit(employee)}
-                    >
-                      Ubah
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-link"
-                      onClick={() => toggleActive(employee)}
-                    >
-                      {employee.isActive ? 'Nonaktifkan' : 'Aktifkan'}
-                    </button>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="pagination">
-        <span className="muted">
-          Halaman {page} dari {totalPages} &middot; total {data.total} karyawan
-        </span>
-        <div>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            disabled={page <= 1}
-            onClick={() => setPage((prev) => prev - 1)}
-          >
-            Sebelumnya
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            disabled={page >= totalPages}
-            onClick={() => setPage((prev) => prev + 1)}
-          >
-            Berikutnya
-          </button>
-        </div>
-      </div>
+      <DataTable
+        columns={columns}
+        rows={data.items}
+        rowKey={(employee) => employee.id}
+        loading={loading}
+        loadingText="Memuat data..."
+        emptyText="Data karyawan tidak ditemukan."
+        pagination={{
+          page,
+          limit,
+          total: data.total,
+          onPageChange: setPage,
+          itemLabel: 'karyawan',
+          pageSizeOptions: PAGE_SIZE_OPTIONS,
+          onLimitChange: handleLimitChange,
+        }}
+      />
 
       {showForm && (
         <EmployeeFormModal

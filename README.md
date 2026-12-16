@@ -53,6 +53,7 @@ Catatan:
 - Tidak ada endpoint ubah/hapus pada data presensi (`/api/monitoring/*` view-only).
 - `DB_SYNC=true` hanya untuk dev/cold start; produksi gunakan migration.
 - Zona waktu container diset `Asia/Jakarta` (WIB).
+- Tabel frontend memakai komponen reusable `frontend/src/components/common/DataTable.tsx` + `Pagination.tsx` (pagination server-side via `page`/`limit`, opsi 10/25/50 baris) — dipakai halaman Karyawan & Monitoring.
 
 ## Dev lokal
 
