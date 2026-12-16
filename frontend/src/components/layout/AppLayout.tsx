@@ -1,4 +1,5 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { USER_ROLES } from '../../constants/roles';
 import { APP_ROUTES, NAV_ITEMS } from '../../constants/routes';
 import { useAuth } from '../../context/AuthContext';
 
@@ -11,6 +12,10 @@ export function AppLayout() {
   }
 
   const navItems = NAV_ITEMS.filter((item) => item.roles.includes(user.role));
+  const shellClassName =
+    user.role === USER_ROLES.EMPLOYEE
+      ? 'app-shell theme-employee'
+      : 'app-shell';
 
   const handleLogout = () => {
     logout();
@@ -18,7 +23,7 @@ export function AppLayout() {
   };
 
   return (
-    <div className="app-shell">
+    <div className={shellClassName}>
       <aside className="sidebar">
         <div className="sidebar-brand">
           Intv Attendance

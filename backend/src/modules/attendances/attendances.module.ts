@@ -1,11 +1,24 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { Employee } from '../employees/entities/employee.entity';
+import { EmployeeSchedule } from '../schedules/entities/employee-schedule.entity';
+import { AttendanceController } from './attendances.controller';
+import { AttendanceService } from './attendances.service';
 import { AttendanceLog } from './entities/attendance-log.entity';
 import { Attendance } from './entities/attendance.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Attendance, AttendanceLog])],
-  exports: [TypeOrmModule],
+  imports: [
+    TypeOrmModule.forFeature([
+      Attendance,
+      AttendanceLog,
+      Employee,
+      EmployeeSchedule,
+    ]),
+  ],
+  controllers: [AttendanceController],
+  providers: [AttendanceService],
+  exports: [TypeOrmModule, AttendanceService],
 })
 export class AttendancesModule {}
 

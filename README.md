@@ -1,7 +1,7 @@
 # Intv Attendance App
 
 Aplikasi presensi WFH & monitoring karyawan multi-shift (NestJS + MySQL + React).
-Status: Fase 0 (fondasi DB, auth/RBAC, master data) dan Fase 1 (portal HRD: roster + monitoring view-only) selesai.
+Status: Fase 0 (fondasi DB, auth/RBAC, master data), Fase 1 (portal HRD: roster + monitoring view-only), dan Fase 2 (portal karyawan: presensi WFH smart clock-in/clock-out + riwayat pribadi) selesai.
 
 ## Cold start (Docker)
 
@@ -27,7 +27,7 @@ Database otomatis dibuat (`DB_SYNC=true`) dan di-seed idempotent saat start (bis
 | siti@example.com | EMPLOYEE | EMP-003 | OPS |
 | andi@example.com | EMPLOYEE | EMP-004 | OPS |
 
-Login default di form: `catherine@hr.co.id` (HRD). Setelah login, HR_ADMIN diarahkan ke `/monitoring` dan EMPLOYEE ke `/attendance`; route HRD memakai guard role (EMPLOYEE yang membuka halaman HRD mendapat `/403`).
+Login default di form: `catherine@hr.co.id` (HRD). Setelah login, HR_ADMIN diarahkan ke `/monitoring` dan EMPLOYEE ke `/attendance`; route HRD memakai guard role (EMPLOYEE yang membuka halaman HRD mendapat `/403`). Untuk demo portal karyawan gunakan `gwenyth@hr.co.id` atau `employee@example.com`.
 
 ### Data seed
 - Departemen: `HR`, `ENG`, `OPS`.
@@ -38,7 +38,7 @@ Login default di form: `catherine@hr.co.id` (HRD). Setelah login, HR_ADMIN diara
 
 Reset total data: `docker compose down -v && docker compose up -d --build`.
 
-## Fase 0 & 1 API (ringkas)
+## Fase 0, 1 & 2 API (ringkas)
 
 | Endpoint | Akses |
 | --- | --- |
@@ -47,13 +47,19 @@ Reset total data: `docker compose down -v && docker compose up -d --build`.
 | `GET /api/shifts`, `POST`, `PATCH /:id` (GET juga untuk `EMPLOYEE`) | `HR_ADMIN` / login |
 | `GET /api/schedules?startDate&endDate&departmentId`, `POST /api/schedules/bulk` | `HR_ADMIN` |
 | `GET /api/monitoring/attendances` (view-only, filter), `GET /api/monitoring/attendances/:employeeId/logs?date=` | `HR_ADMIN` |
+| `GET /api/attendance/my-today` (sesi hari ini + carry-over cross-day + `nextAction` `IN`/`OUT`) | `EMPLOYEE` |
+| `POST /api/attendance/punch` (multipart `photo` wajib, `scheduleId?`, `action?`, `latitude?`/`longitude?`, `Idempotency-Key`) | `EMPLOYEE` |
+| `GET /api/attendance/my-history?page&limit` (riwayat pribadi, pagination) | `EMPLOYEE` |
 | `GET /api/health` | publik (cek koneksi DB) |
 
 Catatan:
 - Tidak ada endpoint ubah/hapus pada data presensi (`/api/monitoring/*` view-only).
 - `DB_SYNC=true` hanya untuk dev/cold start; produksi gunakan migration.
-- Zona waktu container diset `Asia/Jakarta` (WIB).
-- Tabel frontend memakai komponen reusable `frontend/src/components/common/DataTable.tsx` + `Pagination.tsx` (pagination server-side via `page`/`limit`, opsi 10/25/50 baris) — dipakai halaman Karyawan & Monitoring.
+- Zona waktu container diset `Asia/Jakarta` (WIB); semua waktu absensi memakai jam server.
+- Tabel frontend memakai komponen reusable `frontend/src/components/common/DataTable.tsx` + `Pagination.tsx` (pagination server-side via `page`/`limit`, opsi 10/25/50 baris) — dipakai halaman Karyawan, Monitoring, dan Riwayat Absensi karyawan.
+- **Portal karyawan (`/attendance`)**: jadwal hari ini, tombol smart `Clock-In`/`Clock-Out` dengan modal foto bukti WFH (JPG/JPEG/PNG/WEBP, maks. 5 MB, sanitasi/kompresi sharp), geolocation opsional, jam server WIB, dan riwayat pribadi bertema hangat (PRD 3.3/3.4 via class `.theme-employee`).
+- **Smart punch**: server membaca jadwal & presensi terbaru; status `PRESENT`/`LATE` + `late_minutes` dihitung dari `start_time + grace_late_minutes`, `actual_work_minutes` dihitung saat clock-out. Multi-shift membuat baris `attendances` baru per `schedule_id` (BR-02); shift cross-day kemarin yang masih aktif/terbuka ikut tampil sebagai carry-over dan clock-out tetap terikat pada `attendance_date` tanggal mulai shift (BR-03).
+- **Idempotency & race**: klien mengirim `Idempotency-Key` (header atau field form) dan menonaktifkan tombol saat in-flight. Replay key yang sama mengembalikan hasil tersimpan (`idempotent: true`) tanpa menggandakan log. Semua punch diserialisasi dengan row lock `employees` + `FOR UPDATE` baris `attendances` + unique `schedule_id`; jika state terbaru sudah diproses proses lain (mis. HRD manual punch di masa depan), permintaan ditolak `409` dan **hanya** menambah `attendance_logs` gagal (`raw_payload.result=FAILED`, `reason=RACE_CONFLICT/SESSION_COMPLETED/...`) tanpa mengubah `attendances`. Core `AttendanceService.punchForEmployee` siap dipakai ulang untuk `source: HRD_MANUAL`.
 
 ## Dev lokal
 

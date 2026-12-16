@@ -11,7 +11,7 @@ export const ALLOWED_MIME_TYPES = new Set([
   'image/png',
   'image/webp',
 ]);
-export const MAX_FILE_SIZE_BYTES = 2 * 1024 * 1024; // Maksimal 2 MB
+export const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // Maksimal 5 MB (PRD)
 
 export const imageUploadOptions = {
   storage: memoryStorage(),
@@ -51,7 +51,7 @@ export class SanitizeAndCompressImagePipe
     }
 
     if (file.size > MAX_FILE_SIZE_BYTES) {
-      throw new BadRequestException('Ukuran file maksimal 2 MB');
+      throw new BadRequestException('Ukuran file maksimal 5 MB');
     }
 
     if (!ALLOWED_MIME_TYPES.has(file.mimetype)) {
@@ -85,7 +85,7 @@ export class SanitizeAndCompressImagePipe
       throw new BadRequestException('File gambar rusak atau tidak valid setelah sanitasi');
     }
 
-    // Jika hasil kompresi masih melebihi 2 MB, turunkan kualitas bertahap
+    // Jika hasil kompresi masih melebihi 5 MB, turunkan kualitas bertahap
     let quality = 60;
     while (processedBuffer.length > MAX_FILE_SIZE_BYTES && quality >= 35) {
       processedBuffer = await sharp(processedBuffer)
@@ -95,7 +95,7 @@ export class SanitizeAndCompressImagePipe
     }
 
     if (processedBuffer.length > MAX_FILE_SIZE_BYTES) {
-      throw new BadRequestException('Ukuran gambar tetap melebihi batas maksimal 2 MB setelah kompresi');
+      throw new BadRequestException('Ukuran gambar tetap melebihi batas maksimal 5 MB setelah kompresi');
     }
 
     const safeFilename = `sanitized-${Date.now()}-${Math.round(Math.random() * 1e9)}.jpg`;

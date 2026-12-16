@@ -40,4 +40,7 @@ export const API_ENDPOINTS = {
   MONITORING_ATTENDANCES: '/monitoring/attendances',
   monitoringLogs: (employeeId: number) =>
     `/monitoring/attendances/${employeeId}/logs`,
+  ATTENDANCE_MY_TODAY: '/attendance/my-today',
+  ATTENDANCE_MY_HISTORY: '/attendance/my-history',
+  ATTENDANCE_PUNCH: '/attendance/punch',
 } as const;

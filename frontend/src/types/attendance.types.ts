@@ -56,3 +56,63 @@ export interface AttendanceLogsResponse {
   logs: AttendanceLog[];
 }
 
+export type PunchAction = 'IN' | 'OUT';
+
+export interface TodaySessionAttendance {
+  id: number;
+  scheduleId: number | null;
+  attendanceDate: string;
+  clockIn: string | null;
+  clockOut: string | null;
+  clockInPhotoUrl: string | null;
+  clockOutPhotoUrl: string | null;
+  status: AttendanceStatus;
+  lateMinutes: number;
+  actualWorkMinutes: number;
+  isLocked: boolean;
+}
+
+export interface TodaySession {
+  scheduleId: number;
+  workDate: string;
+  isCarryOver: boolean;
+  isOffDay: boolean;
+  notes: string | null;
+  shift: Shift | null;
+  attendance: TodaySessionAttendance | null;
+  nextAction: PunchAction | null;
+}
+
+export interface MyTodayEmployee {
+  id: number;
+  employeeCode: string;
+  fullName: string;
+  position: string | null;
+  email: string | null;
+  department: { id: number; code: string; name: string } | null;
+}
+
+export interface MyTodayResponse {
+  serverTime: string;
+  date: string;
+  employee: MyTodayEmployee;
+  sessions: TodaySession[];
+}
+
+export interface MyHistoryResponse {
+  items: AttendanceRecord[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export interface PunchResponse {
+  action: PunchAction;
+  idempotent: boolean;
+  scheduleId: number;
+  attendanceId: number;
+  attendance: AttendanceRecord;
+  logId: number;
+  serverTime: string;
+}
+
