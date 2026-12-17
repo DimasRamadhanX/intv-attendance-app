@@ -31,8 +31,17 @@ export function minutesBetween(from: Date, to: Date): number {
   return Math.max(0, Math.round((to.getTime() - from.getTime()) / 60_000));
 }
 
+/** Subset kolom shift yang dibutuhkan perhitungan jendela waktu. */
+export type ShiftWindowShift = Pick<
+  Shift,
+  'startTime' | 'endTime' | 'isCrossDay'
+>;
+
 /** Jendela shift pada tanggal mulai; shift cross-day berakhir keesokan harinya. */
-export function shiftWindow(workDate: string, shift: Shift): ShiftWindow {
+export function shiftWindow(
+  workDate: string,
+  shift: ShiftWindowShift,
+): ShiftWindow {
   const start = atTime(workDate, shift.startTime);
   const endDate = shift.isCrossDay ? toDateOnly(addDays(parseDateOnly(workDate), 1)) : workDate;
   const end = atTime(endDate, shift.endTime);

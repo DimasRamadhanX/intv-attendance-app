@@ -190,6 +190,20 @@ input[type='checkbox'] {
   font-size: 12px;
 }
 
+.notice-warning {
+  background: #fbf4df;
+  color: #6e5310;
+  border-color: var(--color-warm-gold);
+}
+
+.notice-line {
+  margin: 0;
+}
+
+.notice-line + .notice-line {
+  margin-top: 4px;
+}
+
 /* Layout */
 
 .app-shell {
@@ -1117,6 +1131,22 @@ input[type='checkbox'] {
 
 .session-complete {
   font-size: 12px;
+}
+
+.session-action-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.session-block-warning {
+  margin: 0;
+  max-width: 240px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #6e5310;
+  text-align: right;
 }
 
 .punch-form {

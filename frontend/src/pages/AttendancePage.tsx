@@ -195,6 +195,20 @@ export function AttendancePage() {
     return new Date(Date.now() + serverOffsetMs);
   }, [serverOffsetMs, clockTick]);
 
+  // Peringatan guard sesi dari server (mis. sesi lain masih terbuka / shift
+  // sudah lewat jam akhir) — ditampilkan sebagai breadcrumb warning di atas
+  // daftar jadwal dan tombol punch sesi terkait ikut dinonaktifkan.
+  const sessionWarnings = useMemo(() => {
+    const messages: string[] = [];
+    for (const session of today?.sessions ?? []) {
+      const message = session.punchBlock?.message;
+      if (message && !messages.includes(message)) {
+        messages.push(message);
+      }
+    }
+    return messages;
+  }, [today]);
+
   const handleLimitChange = (nextLimit: number) => {
     setLimit(nextLimit);
     setPage(1);
@@ -208,7 +222,7 @@ export function AttendancePage() {
 
   const handleOpenPunch = async (session: TodaySession) => {
     const expectedAction = session.nextAction;
-    if (!expectedAction) {
+    if (!expectedAction || session.punchBlock) {
       return;
     }
     setNotice('');
@@ -225,9 +239,16 @@ export function AttendancePage() {
         setNotice('Status sesi ini sudah berubah. Data terbaru telah dimuat ulang.');
         return;
       }
+      if (freshSession.punchBlock) {
+        // Guard sesi aktif (mis. sesi lain belum Clock-Out / shift kedaluwarsa);
+        // banner warning sudah tampil dari data terbaru.
+        return;
+      }
       setPunchTarget({ session: freshSession, action: freshSession.nextAction });
     } catch {
-      setPunchTarget({ session, action: expectedAction });
+      if (!session.punchBlock) {
+        setPunchTarget({ session, action: expectedAction });
+      }
     }
   };
 
@@ -248,7 +269,7 @@ export function AttendancePage() {
 
   const handlePunchConflict = () => {
     setNotice(
-      'Permintaan presensi ditolak karena state terbaru sudah diproses proses lain. Data terbaru sedang dimuat ulang.',
+      'Permintaan presensi ditolak karena state terbaru sudah berubah (mis. sesi lain masih terbuka atau baru diproses). Data terbaru sedang dimuat ulang.',
     );
     loadToday(true);
     setHistoryRefreshKey((key) => key + 1);
@@ -405,6 +426,15 @@ export function AttendancePage() {
             </span>
           )}
         </div>
+        {today && sessionWarnings.length > 0 && (
+          <div className="notice notice-warning" role="status">
+            {sessionWarnings.map((message) => (
+              <p key={message} className="notice-line">
+                {message}
+              </p>
+            ))}
+          </div>
+        )}
         {loadingToday && !today ? (
           <p className="muted">Memuat jadwal...</p>
         ) : today ? (

@@ -74,6 +74,17 @@ export interface AttendanceLogsResponse {
 
 export type PunchAction = 'IN' | 'OUT';
 
+export type PunchBlockReason =
+  | 'PARALLEL_SESSION_ACTIVE'
+  | 'SESSION_EXPIRED';
+
+export interface SessionPunchBlock {
+  reason: PunchBlockReason;
+  message: string;
+  relatedScheduleId?: number;
+  relatedShiftCode?: string | null;
+}
+
 export interface TodaySessionAttendance {
   id: number;
   scheduleId: number | null;
@@ -97,6 +108,7 @@ export interface TodaySession {
   shift: Shift | null;
   attendance: TodaySessionAttendance | null;
   nextAction: PunchAction | null;
+  punchBlock?: SessionPunchBlock | null;
 }
 
 export interface MyTodayEmployee {

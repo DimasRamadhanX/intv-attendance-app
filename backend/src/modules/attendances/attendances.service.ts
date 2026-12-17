@@ -6,19 +6,13 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
-import { DataSource, EntityManager, In, Repository } from 'typeorm';
-import {
-  AttendanceStatus,
-  PunchType,
-} from '../../common/constants/attendance.constant';
+import { DataSource, EntityManager, Repository } from 'typeorm';
+import { AttendanceStatus } from '../../common/constants/attendance.constant';
 import { UserRole } from '../../common/constants/roles.constant';
 import { WorkArrangement } from '../../common/constants/work-arrangement.constant';
 import {
-  addDays,
   computeActualWorkMinutes,
   computeLateMinutes,
-  parseDateOnly,
-  shiftWindow,
   toDateOnly,
 } from '../../common/utils/attendance.util';
 import {
@@ -27,141 +21,58 @@ import {
 } from '../../common/utils/geo.util';
 import { ProcessedImageResult } from '../../common/utils/multer.config';
 import { Employee } from '../employees/entities/employee.entity';
-import { EmployeeSchedule } from '../schedules/entities/employee-schedule.entity';
+import { AttendanceAuditService } from './attendance-audit.service';
+import { AttendanceLogService } from './attendance-log.service';
 import {
-  AttendanceUtilityService,
-  AuditStatus,
-  GeofenceStatus,
-} from './attendance-utility.service';
+  AuditContext,
+  IDEMPOTENCY_KEY_PATTERN,
+  PunchDecision,
+  PunchFailure,
+  PunchInput,
+  PunchResponseData,
+  SOURCE_WEB_WFH,
+  SessionContext,
+} from './attendance-punch.types';
+import {
+  isDuplicateEntryError,
+  normalizeFingerprint,
+} from './attendance-punch.util';
+import { AttendanceSessionService } from './attendance-session.service';
+import { AttendanceUtilityService } from './attendance-utility.service';
 import { PunchAction, PunchAttendanceDto } from './dto/punch-attendance.dto';
 import { QueryMyHistoryDto } from './dto/query-my-history.dto';
-import { AttendanceLog } from './entities/attendance-log.entity';
 import { Attendance } from './entities/attendance.entity';
 
-const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9._:-]{1,100}$/;
-const SOURCE_WEB_WFH = 'WEB_WFH';
-
-type FailureStatus = 'bad_request' | 'conflict';
-
-type FailureReason =
-  | 'RACE_CONFLICT'
-  | 'SESSION_COMPLETED'
-  | 'SESSION_LOCKED'
-  | 'NO_ACTIVE_SESSION'
-  | 'SCHEDULE_NOT_PUNCHABLE'
-  | 'EXPIRED_REQUEST'
-  | 'WORK_ARRANGEMENT_UNAVAILABLE';
-
-interface PunchFailure {
-  status: FailureStatus;
-  reason: FailureReason;
-  message: string;
-}
-
-export interface PunchActor {
-  userId: number;
-  role: UserRole;
-}
-
 /**
- * Input core punch yang tidak terikat JWT. Saat ini dipakai controller
- * EMPLOYEE (`WEB_WFH`); endpoint HRD manual di masa depan cukup memanggil
- * `punchForEmployee` dengan `employeeId` target dan `source: 'HRD_MANUAL'`.
+ * Orkestrator portal presensi karyawan: endpoint `my-today` / `my-history`
+ * dan core `punchForEmployee`. Domain sesi & guard ada di
+ * `AttendanceSessionService` + `AttendanceUtilityService`, audit di
+ * `AttendanceAuditService`, persistensi log di `AttendanceLogService`.
  */
-export interface PunchInput {
-  employeeId: number;
-  actor: PunchActor;
-  source: string;
-  scheduleId?: number;
-  actionHint?: PunchAction;
-  idempotencyKey: string;
-  photoUrl: string;
-  latitude: number | null;
-  longitude: number | null;
-  accuracy?: number;
-  clientTimestampMs?: number;
-  isNativeGeolocation?: boolean;
-  reportedPlatform?: string;
-  deviceFingerprint?: string;
-  userAgent?: string;
-  now?: Date;
-}
-
-interface AuditEmployeeSnapshot {
-  workArrangement: string | null;
-  homeLongitude: number | string | null;
-  homeLatitude: number | string | null;
-}
-
-interface AuditContext {
-  workArrangement: string | null;
-  gpsAccuracyM: number | null;
-  geofenceStatus: GeofenceStatus;
-  geofenceDistanceM: number | null;
-  auditStatus: AuditStatus;
-  auditFlags: string[];
-  deviceFingerprint: string | null;
-  meta: {
-    clientTimestampMs: number | null;
-    reportedPlatform: string | null;
-    isNativeGeolocation: boolean | null;
-    userAgent: string | null;
-    deviceFingerprint: string | null;
-  };
-}
-
-export interface PunchResponseData {
-  action: PunchAction;
-  idempotent: boolean;
-  scheduleId: number;
-  attendanceId: number;
-  attendance: Attendance;
-  logId: number;
-  serverTime: string;
-}
-
-interface SessionContext {
-  schedule: EmployeeSchedule;
-  attendance: Attendance | null;
-  isCarryOver: boolean;
-  nextAction: PunchAction | null;
-}
-
-interface StoredLog {
-  id: number;
-  rawPayload: Record<string, unknown> | null;
-}
-
-type PunchDecision =
-  | { ok: true; response: PunchResponseData }
-  | { ok: false; failure: PunchFailure };
-
-type SelectionResult =
-  | { session: SessionContext }
-  | { failure: PunchFailure };
-
 @Injectable()
 export class AttendanceService {
   constructor(
     @InjectRepository(Attendance)
     private readonly attendanceRepository: Repository<Attendance>,
-    @InjectRepository(AttendanceLog)
-    private readonly attendanceLogRepository: Repository<AttendanceLog>,
     @InjectRepository(Employee)
     private readonly employeeRepository: Repository<Employee>,
     private readonly dataSource: DataSource,
     private readonly attendanceUtility: AttendanceUtilityService,
+    private readonly sessionService: AttendanceSessionService,
+    private readonly auditService: AttendanceAuditService,
+    private readonly logService: AttendanceLogService,
   ) {}
 
   async getMyToday(userId: number) {
     const employee = await this.resolveActiveEmployee(userId);
     const now = new Date();
-    const sessions = await this.loadSessionContexts(
+    const sessions = await this.sessionService.loadSessionContexts(
       this.dataSource.manager,
       employee.id,
       now,
       false,
     );
+    const blocks = this.sessionService.buildSessionBlocks(sessions, now);
 
     return {
       serverTime: now.toISOString(),
@@ -190,6 +101,7 @@ export class AttendanceService {
         shift: session.schedule.shift ?? null,
         attendance: session.attendance,
         nextAction: session.nextAction,
+        punchBlock: blocks.get(session.schedule.id) ?? null,
       })),
     };
   }
@@ -247,7 +159,7 @@ export class AttendanceService {
       clientTimestampMs: dto.clientTimestampMs,
       isNativeGeolocation: dto.isNativeGeolocation,
       reportedPlatform: dto.reportedPlatform?.trim() || undefined,
-      deviceFingerprint: this.normalizeFingerprint(headers?.deviceFingerprint),
+      deviceFingerprint: normalizeFingerprint(headers?.deviceFingerprint),
       userAgent: headers?.userAgent?.trim() || undefined,
     });
   }
@@ -263,12 +175,13 @@ export class AttendanceService {
    *    (dilakukan sebelum cek kesegaran agar retry tetap mengembalikan snapshot).
    * 3. Hitung audit geofence + perangkat (non-blocking, dicatat ke kolom log).
    * 4. Guard skema kerja self-service (`WEB_WFH`): karyawan `WFO` belum
-   *    dilayani portal presensi → 400 `WORK_ARRANGEMENT_UNAVAILABLE` + log gagal
-   *    (jalur `HRD_MANUAL` di masa depan tetap terbuka).
+   *    dilayani portal presensi → 400 `WORK_ARRANGEMENT_UNAVAILABLE` + log gagal.
    * 5. Guard kesegaran `clientTimestampMs` (maks. 60 detik selisih).
-   * 6. Baca ulang jadwal + attendances terbaru (row lock).
-   * 7. Tentukan sesi & aksi, mutasi attendances, append log sukses.
-   * 8. Konflik/race: hanya append log gagal (attendances tidak diubah),
+   * 6. Baca ulang jadwal + attendances terbaru (row lock), lalu pilih sesi
+   *    beserta guard-nya: jendela shift kedaluwarsa (`SESSION_EXPIRED`, 400)
+   *    dan paralel multi-sesi (`PARALLEL_SESSION_ACTIVE`, 409).
+   * 7. Mutasi attendances, append log sukses.
+   * 8. Konflik/race/guard: hanya append log gagal (attendances tidak diubah),
    *    transaksi tetap commit, lalu lempar 409/400 setelah transaksi selesai.
    */
   async punchForEmployee(input: PunchInput): Promise<PunchResponseData> {
@@ -302,16 +215,16 @@ export class AttendanceService {
         }
         const lockedEmployee = lockedEmployees[0];
 
-        const replay = await this.findLogByIdempotencyKey(
+        const replay = await this.logService.findLogByIdempotencyKey(
           manager,
           input.employeeId,
           input.idempotencyKey,
         );
         if (replay) {
-          return this.resolveIdempotentReplay(replay);
+          return this.logService.resolveIdempotentReplay(replay);
         }
 
-        const audit = await this.buildAuditContext(
+        const audit = await this.auditService.buildAuditContext(
           manager,
           input,
           {
@@ -332,13 +245,17 @@ export class AttendanceService {
             message:
               'WFO attendance belum ada, sedang dalam perbaikan. Hanya presensi WFH yang tersedia saat ini.',
           };
-          await this.appendFailureLog(manager, input, audit, now, failure);
+          await this.logService.appendFailureLog(
+            manager,
+            input,
+            audit,
+            now,
+            failure,
+          );
           return { ok: false, failure };
         }
 
-        const freshness = this.attendanceUtility.analyzeIdempotency({
-          hasClockedInToday: false,
-          isDuplicateIdempotencyKey: false,
+        const freshness = this.attendanceUtility.analyzeRequestFreshness({
           clientTimestampMs: input.clientTimestampMs,
           serverTimestampMs: now.getTime(),
         });
@@ -349,23 +266,29 @@ export class AttendanceService {
             message:
               'Waktu perangkat tidak sinkron dengan server. Sinkronkan waktu perangkat lalu coba lagi.',
           };
-          await this.appendFailureLog(manager, input, audit, now, failure);
+          await this.logService.appendFailureLog(
+            manager,
+            input,
+            audit,
+            now,
+            failure,
+          );
           return { ok: false, failure };
         }
 
-        const sessions = await this.loadSessionContexts(
+        const sessions = await this.sessionService.loadSessionContexts(
           manager,
           input.employeeId,
           now,
           true,
         );
-        const selection = this.selectSession(sessions, {
+        const selection = this.sessionService.selectSession(sessions, {
           scheduleId: input.scheduleId,
           actionHint: input.actionHint,
           now,
         });
         if ('failure' in selection) {
-          await this.appendFailureLog(
+          await this.logService.appendFailureLog(
             manager,
             input,
             audit,
@@ -410,7 +333,13 @@ export class AttendanceService {
         reason: 'SCHEDULE_NOT_PUNCHABLE',
         message: 'Sesi jadwal tidak memiliki shift',
       };
-      await this.appendFailureLog(manager, input, audit, now, failure);
+      await this.logService.appendFailureLog(
+        manager,
+        input,
+        audit,
+        now,
+        failure,
+      );
       return { ok: false, failure };
     }
 
@@ -455,7 +384,13 @@ export class AttendanceService {
             message:
               'Data presensi masuk sesi ini tidak ditemukan. Muat ulang data.',
           };
-          await this.appendFailureLog(manager, input, audit, now, failure);
+          await this.logService.appendFailureLog(
+            manager,
+            input,
+            audit,
+            now,
+            failure,
+          );
           return { ok: false, failure };
         }
         session.attendance.clockOut = now;
@@ -475,9 +410,14 @@ export class AttendanceService {
           message:
             'Sesi jadwal ini baru saja diproses oleh permintaan lain. Muat ulang data.',
         };
-        await this.appendFailureLog(manager, input, audit, now, failure, {
-          errorCode: 'ER_DUP_ENTRY',
-        });
+        await this.logService.appendFailureLog(
+          manager,
+          input,
+          audit,
+          now,
+          failure,
+          { errorCode: 'ER_DUP_ENTRY' },
+        );
         return { ok: false, failure };
       }
       throw error;
@@ -502,449 +442,23 @@ export class AttendanceService {
       JSON.stringify(snapshot),
     ) as PunchResponseData;
 
-    const log = manager.create(AttendanceLog, {
-      employeeId: input.employeeId,
-      punchedAt: now,
-      punchType: action === 'IN' ? PunchType.IN : PunchType.OUT,
-      source: input.source,
-      photoUrl: input.photoUrl,
-      latitude: input.latitude,
-      longitude: input.longitude,
-      ...this.auditColumns(audit),
-      rawPayload: {
-        result: 'SUCCESS',
-        idempotencyKey: input.idempotencyKey,
-        actor: { ...input.actor },
+    const savedLog = await this.logService.appendSuccessLog(
+      manager,
+      input,
+      audit,
+      now,
+      {
         action,
         scheduleId: session.schedule.id,
         attendanceId: attendance.id,
-        audit: this.serializeAudit(audit),
-        response: serializedSnapshot,
+        snapshot: serializedSnapshot,
       },
-    });
-    const savedLog = await manager.save(AttendanceLog, log);
+    );
 
     return {
       ok: true,
       response: { ...snapshot, logId: savedLog.id },
     };
-  }
-
-  private selectSession(
-    sessions: SessionContext[],
-    options: { scheduleId?: number; actionHint?: PunchAction; now: Date },
-  ): SelectionResult {
-    const { scheduleId, actionHint, now } = options;
-
-    if (scheduleId !== undefined) {
-      const session = sessions.find((item) => item.schedule.id === scheduleId);
-      if (!session) {
-        return {
-          failure: {
-            status: 'bad_request',
-            reason: 'SCHEDULE_NOT_PUNCHABLE',
-            message: 'Sesi jadwal tidak ditemukan untuk hari ini',
-          },
-        };
-      }
-      if (session.schedule.isOffDay || !session.schedule.shift) {
-        return {
-          failure: {
-            status: 'bad_request',
-            reason: 'SCHEDULE_NOT_PUNCHABLE',
-            message: 'Sesi jadwal ini adalah hari libur',
-          },
-        };
-      }
-      if (session.attendance?.isLocked) {
-        return {
-          failure: {
-            status: 'conflict',
-            reason: 'SESSION_LOCKED',
-            message: 'Presensi sesi ini sudah dikunci',
-          },
-        };
-      }
-      if (session.nextAction === null) {
-        return {
-          failure: {
-            status: 'conflict',
-            reason: 'SESSION_COMPLETED',
-            message: 'Sesi jadwal ini sudah selesai dipresensi',
-          },
-        };
-      }
-      if (actionHint && session.nextAction !== actionHint) {
-        return {
-          failure: {
-            status: 'conflict',
-            reason: 'RACE_CONFLICT',
-            message:
-              actionHint === 'IN'
-                ? 'Presensi masuk sesi ini sudah tercatat oleh proses lain. Muat ulang data.'
-                : 'Presensi pulang sesi ini sudah tercatat oleh proses lain. Muat ulang data.',
-          },
-        };
-      }
-      return { session };
-    }
-
-    const actionable = sessions.filter(
-      (item) =>
-        item.nextAction !== null &&
-        (!actionHint || item.nextAction === actionHint),
-    );
-
-    if (actionable.length > 0) {
-      return { session: this.pickByPriority(actionable, now) };
-    }
-
-    if (actionHint && sessions.some((item) => item.nextAction !== null)) {
-      return {
-        failure: {
-          status: 'conflict',
-          reason: 'RACE_CONFLICT',
-          message:
-            'Status presensi sesi ini baru saja berubah. Muat ulang data.',
-        },
-      };
-    }
-
-    if (sessions.some((item) => item.attendance?.isLocked)) {
-      return {
-        failure: {
-          status: 'conflict',
-          reason: 'SESSION_LOCKED',
-          message: 'Presensi sesi ini sudah dikunci',
-        },
-      };
-    }
-
-    const workSessions = sessions.filter(
-      (item) => !item.schedule.isOffDay && Boolean(item.schedule.shift),
-    );
-    if (workSessions.length > 0) {
-      return {
-        failure: {
-          status: 'conflict',
-          reason: 'SESSION_COMPLETED',
-          message: 'Semua sesi jadwal hari ini sudah selesai dipresensi',
-        },
-      };
-    }
-
-    return {
-      failure: {
-        status: 'bad_request',
-        reason: 'NO_ACTIVE_SESSION',
-        message: 'Tidak ada sesi jadwal aktif untuk dipresensi saat ini',
-      },
-    };
-  }
-
-  private pickByPriority(
-    actionable: SessionContext[],
-    now: Date,
-  ): SessionContext {
-    const pendingOut = actionable
-      .filter((item) => item.nextAction === 'OUT')
-      .sort((a, b) => {
-        const aIn = a.attendance?.clockIn?.getTime() ?? 0;
-        const bIn = b.attendance?.clockIn?.getTime() ?? 0;
-        if (aIn !== bIn) {
-          return aIn - bIn;
-        }
-        return a.schedule.id - b.schedule.id;
-      });
-    if (pendingOut.length > 0) {
-      return pendingOut[0];
-    }
-
-    const pendingIn = actionable.filter((item) => item.nextAction === 'IN');
-    const inWindow = pendingIn.filter((item) => {
-      const shift = item.schedule.shift;
-      if (!shift) {
-        return false;
-      }
-      const window = shiftWindow(item.schedule.workDate, shift);
-      return now >= window.start && now <= window.end;
-    });
-    const pool = inWindow.length > 0 ? inWindow : pendingIn;
-    return pool
-      .slice()
-      .sort((a, b) => {
-        const aDistance = distanceToStart(a, now);
-        const bDistance = distanceToStart(b, now);
-        if (aDistance !== bDistance) {
-          return aDistance - bDistance;
-        }
-        const aStart = a.schedule.shift?.startTime ?? '';
-        const bStart = b.schedule.shift?.startTime ?? '';
-        if (aStart !== bStart) {
-          return aStart < bStart ? -1 : 1;
-        }
-        return a.schedule.id - b.schedule.id;
-      })[0];
-  }
-
-  private async loadSessionContexts(
-    manager: EntityManager,
-    employeeId: number,
-    now: Date,
-    lock: boolean,
-  ): Promise<SessionContext[]> {
-    const today = toDateOnly(now);
-    const yesterday = toDateOnly(addDays(parseDateOnly(today), -1));
-
-    const schedules = await manager.getRepository(EmployeeSchedule).find({
-      where: { employeeId, workDate: In([today, yesterday]) },
-      relations: { shift: true },
-    });
-
-    const scheduleIds = schedules.map((schedule) => schedule.id);
-    const attendanceBySchedule = new Map<number, Attendance>();
-    if (scheduleIds.length > 0) {
-      if (lock) {
-        const placeholders = scheduleIds.map(() => '?').join(', ');
-        await manager.query(
-          `SELECT id FROM attendances WHERE schedule_id IN (${placeholders}) FOR UPDATE`,
-          scheduleIds,
-        );
-      }
-      const attendances = await manager.getRepository(Attendance).find({
-        where: { scheduleId: In(scheduleIds) },
-      });
-      for (const attendance of attendances) {
-        if (attendance.scheduleId !== null) {
-          attendanceBySchedule.set(attendance.scheduleId, attendance);
-        }
-      }
-    }
-
-    const sessions: SessionContext[] = [];
-    for (const schedule of schedules) {
-      const attendance = attendanceBySchedule.get(schedule.id) ?? null;
-      const isToday = schedule.workDate === today;
-      if (!isToday) {
-        const shift = schedule.shift;
-        if (!shift || !shift.isCrossDay) {
-          continue;
-        }
-        const window = shiftWindow(schedule.workDate, shift);
-        const hasOpenAttendance = Boolean(
-          attendance && attendance.clockIn && !attendance.clockOut,
-        );
-        if (!hasOpenAttendance && now > window.end) {
-          continue;
-        }
-      }
-      sessions.push({
-        schedule,
-        attendance,
-        isCarryOver: !isToday,
-        nextAction: computeNextAction(schedule, attendance),
-      });
-    }
-
-    sessions.sort(compareSessions);
-    return sessions;
-  }
-
-  private async findLogByIdempotencyKey(
-    manager: EntityManager,
-    employeeId: number,
-    idempotencyKey: string,
-  ): Promise<StoredLog | null> {
-    const rows = await manager.query<
-      Array<{ id: number; raw_payload: unknown }>
-    >(
-      `SELECT id, raw_payload FROM attendance_logs
-       WHERE employee_id = ?
-         AND JSON_UNQUOTE(JSON_EXTRACT(raw_payload, '$.idempotencyKey')) = ?
-       ORDER BY id ASC
-       LIMIT 1`,
-      [employeeId, idempotencyKey],
-    );
-    if (!Array.isArray(rows) || rows.length === 0) {
-      return null;
-    }
-    const row = rows[0];
-    let rawPayload: Record<string, unknown> | null = null;
-    if (typeof row.raw_payload === 'string') {
-      try {
-        rawPayload = JSON.parse(row.raw_payload) as Record<string, unknown>;
-      } catch {
-        rawPayload = null;
-      }
-    } else if (row.raw_payload && typeof row.raw_payload === 'object') {
-      rawPayload = row.raw_payload as Record<string, unknown>;
-    }
-    return { id: Number(row.id), rawPayload };
-  }
-
-  private resolveIdempotentReplay(log: StoredLog): PunchDecision {
-    const payload = log.rawPayload ?? {};
-    const snapshot = payload.response;
-    if (
-      payload.result === 'SUCCESS' &&
-      snapshot &&
-      typeof snapshot === 'object'
-    ) {
-      const response = snapshot as unknown as PunchResponseData;
-      return {
-        ok: true,
-        response: { ...response, idempotent: true, logId: log.id },
-      };
-    }
-    const status: FailureStatus =
-      payload.status === 'conflict' ? 'conflict' : 'bad_request';
-    const reason = (
-      typeof payload.reason === 'string' ? payload.reason : 'RACE_CONFLICT'
-    ) as FailureReason;
-    const message =
-      typeof payload.message === 'string'
-        ? payload.message
-        : 'Permintaan presensi sebelumnya gagal diproses';
-    return { ok: false, failure: { status, reason, message } };
-  }
-
-  private async appendFailureLog(
-    manager: EntityManager,
-    input: PunchInput,
-    audit: AuditContext,
-    now: Date,
-    failure: PunchFailure,
-    extra?: Record<string, unknown>,
-  ): Promise<void> {
-    const log = manager.create(AttendanceLog, {
-      employeeId: input.employeeId,
-      punchedAt: now,
-      punchType: PunchType.AUTO,
-      source: input.source,
-      photoUrl: input.photoUrl,
-      latitude: input.latitude,
-      longitude: input.longitude,
-      ...this.auditColumns(audit),
-      rawPayload: {
-        result: 'FAILED',
-        status: failure.status,
-        reason: failure.reason,
-        message: failure.message,
-        idempotencyKey: input.idempotencyKey,
-        actor: { ...input.actor },
-        requestedScheduleId: input.scheduleId ?? null,
-        requestedAction: input.actionHint ?? null,
-        attemptedAt: now.toISOString(),
-        audit: this.serializeAudit(audit),
-        ...(extra ?? {}),
-      },
-    });
-    await manager.save(AttendanceLog, log);
-  }
-
-  private async buildAuditContext(
-    manager: EntityManager,
-    input: PunchInput,
-    employee: AuditEmployeeSnapshot,
-    now: Date,
-  ): Promise<AuditContext> {
-    const hasHomePoint =
-      employee.homeLongitude !== null &&
-      employee.homeLongitude !== undefined &&
-      employee.homeLatitude !== null &&
-      employee.homeLatitude !== undefined;
-    const geofence = this.attendanceUtility.analyzeGeofencing({
-      latitude: input.latitude ?? undefined,
-      longitude: input.longitude ?? undefined,
-      accuracy: input.accuracy,
-      employeeHomePoint: hasHomePoint
-        ? {
-            x: Number(employee.homeLongitude),
-            y: Number(employee.homeLatitude),
-          }
-        : null,
-    });
-    const isDeviceUsedByOtherUserToday =
-      await this.isDeviceUsedByOtherUserToday(manager, input, now);
-    const device = this.attendanceUtility.analyzeWebDevice({
-      headerUserAgent: input.userAgent,
-      reportedPlatform: input.reportedPlatform,
-      isNativeGeolocation: input.isNativeGeolocation,
-      isDeviceUsedByOtherUserToday,
-    });
-    const summary = this.attendanceUtility.summarizeAudit(geofence, device);
-    const deviceFingerprint = input.deviceFingerprint ?? null;
-
-    return {
-      workArrangement: employee.workArrangement,
-      gpsAccuracyM: input.accuracy ?? null,
-      geofenceStatus: geofence.status,
-      geofenceDistanceM: geofence.distanceMeters,
-      auditStatus: summary.auditStatus,
-      auditFlags: summary.auditFlags,
-      deviceFingerprint,
-      meta: {
-        clientTimestampMs: input.clientTimestampMs ?? null,
-        reportedPlatform: input.reportedPlatform ?? null,
-        isNativeGeolocation: input.isNativeGeolocation ?? null,
-        userAgent: input.userAgent ?? null,
-        deviceFingerprint,
-      },
-    };
-  }
-
-  private async isDeviceUsedByOtherUserToday(
-    manager: EntityManager,
-    input: PunchInput,
-    now: Date,
-  ): Promise<boolean> {
-    if (!input.deviceFingerprint) {
-      return false;
-    }
-    const dayStart = parseDateOnly(toDateOnly(now));
-    const dayEnd = addDays(dayStart, 1);
-    const rows = await manager.query<Array<{ id: number }>>(
-      `SELECT id FROM attendance_logs
-       WHERE device_fingerprint = ?
-         AND employee_id <> ?
-         AND punched_at >= ?
-         AND punched_at < ?
-       LIMIT 1`,
-      [input.deviceFingerprint, input.employeeId, dayStart, dayEnd],
-    );
-    return Array.isArray(rows) && rows.length > 0;
-  }
-
-  private auditColumns(audit: AuditContext) {
-    return {
-      workArrangement: audit.workArrangement,
-      gpsAccuracyM: audit.gpsAccuracyM,
-      geofenceStatus: audit.geofenceStatus,
-      geofenceDistanceM: audit.geofenceDistanceM,
-      auditStatus: audit.auditStatus,
-      auditFlags: audit.auditFlags,
-      deviceFingerprint: audit.deviceFingerprint,
-    };
-  }
-
-  private serializeAudit(audit: AuditContext): Record<string, unknown> {
-    return {
-      ...audit.meta,
-      workArrangement: audit.workArrangement,
-      gpsAccuracyM: audit.gpsAccuracyM,
-      geofenceStatus: audit.geofenceStatus,
-      geofenceDistanceM: audit.geofenceDistanceM,
-      auditStatus: audit.auditStatus,
-      auditFlags: audit.auditFlags,
-    };
-  }
-
-  private normalizeFingerprint(value?: string): string | undefined {
-    const trimmed = value?.trim();
-    if (!trimmed) {
-      return undefined;
-    }
-    return trimmed.slice(0, 100);
   }
 
   private async loadAttendanceWithRelations(
@@ -1022,71 +536,4 @@ export class AttendanceService {
       longitude: Number(longitude.toFixed(7)),
     };
   }
-}
-
-function computeNextAction(
-  schedule: EmployeeSchedule,
-  attendance: Attendance | null,
-): PunchAction | null {
-  if (schedule.isOffDay || !schedule.shift) {
-    return null;
-  }
-  if (attendance?.isLocked) {
-    return null;
-  }
-  if (!attendance || !attendance.clockIn) {
-    return 'IN';
-  }
-  if (!attendance.clockOut) {
-    return 'OUT';
-  }
-  return null;
-}
-
-function compareSessions(a: SessionContext, b: SessionContext): number {
-  if (a.isCarryOver !== b.isCarryOver) {
-    return a.isCarryOver ? -1 : 1;
-  }
-  const aShift = a.schedule.shift;
-  const bShift = b.schedule.shift;
-  if (!aShift && bShift) {
-    return 1;
-  }
-  if (aShift && !bShift) {
-    return -1;
-  }
-  if (aShift && bShift && aShift.startTime !== bShift.startTime) {
-    return aShift.startTime < bShift.startTime ? -1 : 1;
-  }
-  return a.schedule.id - b.schedule.id;
-}
-
-function distanceToStart(session: SessionContext, now: Date): number {
-  const shift = session.schedule.shift;
-  if (!shift) {
-    return Number.MAX_SAFE_INTEGER;
-  }
-  const window = shiftWindow(session.schedule.workDate, shift);
-  return Math.abs(window.start.getTime() - now.getTime());
-}
-
-function isDuplicateEntryError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') {
-    return false;
-  }
-  const candidate = error as {
-    code?: string;
-    driverError?: { code?: string };
-    message?: string;
-  };
-  if (
-    candidate.code === 'ER_DUP_ENTRY' ||
-    candidate.driverError?.code === 'ER_DUP_ENTRY'
-  ) {
-    return true;
-  }
-  return (
-    typeof candidate.message === 'string' &&
-    candidate.message.includes('Duplicate entry')
-  );
 }

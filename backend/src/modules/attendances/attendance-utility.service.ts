@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { shiftWindow, ShiftWindowShift } from '../../common/utils/attendance.util';
 import {
   haversineMeters,
   MysqlPointRaw,
@@ -13,15 +14,35 @@ export type GeofenceStatus =
 
 export type AuditStatus = 'VALID' | 'FLAGGED' | GeofenceStatus;
 
-export type IdempotencyReason =
-  | 'DUPLICATE_REQUEST'
-  | 'ALREADY_CLOCKED_IN'
-  | 'EXPIRED_REQUEST';
+export type FreshnessReason = 'EXPIRED_REQUEST';
 
-export interface IdempotencyAnalysis {
+export interface FreshnessAnalysis {
   isAllowed: boolean;
-  reason?: IdempotencyReason;
+  reason?: FreshnessReason;
 }
+
+export type PunchBlockReason =
+  | 'PARALLEL_SESSION_ACTIVE'
+  | 'SESSION_EXPIRED';
+
+export interface PunchBlock {
+  reason: PunchBlockReason;
+  message: string;
+  relatedScheduleId?: number;
+  relatedShiftCode?: string | null;
+}
+
+export interface SessionGuardShift extends ShiftWindowShift {
+  code?: string | null;
+}
+
+export interface SessionGuardParticipant {
+  scheduleId: number;
+  shiftCode?: string | null;
+  hasOpenAttendance: boolean;
+}
+
+export type GuardAction = 'IN' | 'OUT';
 
 export interface GeofenceAnalysis {
   status: GeofenceStatus;
@@ -56,8 +77,9 @@ const PLATFORM_UA_TOKENS: Record<string, string[]> = {
 };
 
 /**
- * Layanan domain absensi yang stateless (tanpa I/O): validasi idempotensi
- * waktu, geofencing terhadap titik karyawan, dan audit integritas perangkat.
+ * Layanan domain absensi yang stateless (tanpa I/O): kesegaran permintaan,
+ * guard sesi (paralel multi-sesi & jendela shift kedaluwarsa), geofencing
+ * terhadap titik karyawan, dan audit integritas perangkat.
  */
 @Injectable()
 export class AttendanceUtilityService {
@@ -65,18 +87,10 @@ export class AttendanceUtilityService {
   private readonly MAX_GPS_ACCURACY_METERS = 250;
   private readonly REPLAY_WINDOW_SECONDS = 60;
 
-  analyzeIdempotency(params: {
-    hasClockedInToday: boolean;
-    isDuplicateIdempotencyKey: boolean;
+  analyzeRequestFreshness(params: {
     clientTimestampMs?: number;
     serverTimestampMs?: number;
-  }): IdempotencyAnalysis {
-    if (params.isDuplicateIdempotencyKey) {
-      return { isAllowed: false, reason: 'DUPLICATE_REQUEST' };
-    }
-    if (params.hasClockedInToday) {
-      return { isAllowed: false, reason: 'ALREADY_CLOCKED_IN' };
-    }
+  }): FreshnessAnalysis {
     if (params.clientTimestampMs !== undefined) {
       const now = params.serverTimestampMs ?? Date.now();
       const diffSeconds = Math.abs(now - params.clientTimestampMs) / 1000;
@@ -85,6 +99,96 @@ export class AttendanceUtilityService {
       }
     }
     return { isAllowed: true };
+  }
+
+  /**
+   * Guard jendela shift: Clock-In maupun Clock-Out ditolak setelah jam akhir
+   * shift (termasuk shift cross-day yang berakhir +1 hari). Koreksi record
+   * yang sudah lewat jendela menjadi kewenangan HRD.
+   */
+  analyzePunchWindow(params: {
+    scheduleId: number;
+    action: GuardAction;
+    workDate: string;
+    shift: SessionGuardShift;
+    now: Date;
+  }): PunchBlock | null {
+    const window = shiftWindow(params.workDate, params.shift);
+    if (params.now <= window.end) {
+      return null;
+    }
+    const code = params.shift.code?.trim() || `jadwal #${params.scheduleId}`;
+    const endLabel = `${params.shift.endTime.slice(0, 5)}${
+      params.shift.isCrossDay ? ' +1d' : ''
+    } WIB`;
+    const actionLabel = params.action === 'IN' ? 'Clock-In' : 'Clock-Out';
+    return {
+      reason: 'SESSION_EXPIRED',
+      message: `Sesi ${code} sudah melewati jam akhir shift (${endLabel}). ${actionLabel} ditolak; hubungi HRD untuk koreksi.`,
+      relatedScheduleId: params.scheduleId,
+      relatedShiftCode: params.shift.code ?? null,
+    };
+  }
+
+  /**
+   * Guard paralel multi-sesi: Clock-In sesi lain ditolak selama masih ada
+   * sesi yang belum Clock-Out. Clock-Out sesi terbuka tetap diizinkan agar
+   * sesi bisa ditutup.
+   */
+  analyzeParallelMultiAttendance(params: {
+    targetScheduleId: number;
+    action: GuardAction;
+    sessions: SessionGuardParticipant[];
+  }): PunchBlock | null {
+    if (params.action !== 'IN') {
+      return null;
+    }
+    const blocking = params.sessions.find(
+      (item) =>
+        item.scheduleId !== params.targetScheduleId && item.hasOpenAttendance,
+    );
+    if (!blocking) {
+      return null;
+    }
+    const code = blocking.shiftCode?.trim() || `jadwal #${blocking.scheduleId}`;
+    return {
+      reason: 'PARALLEL_SESSION_ACTIVE',
+      message: `Sesi ${code} masih terbuka (belum Clock-Out). Silakan Clock-Out terlebih dahulu sebelum Clock-In sesi lain.`,
+      relatedScheduleId: blocking.scheduleId,
+      relatedShiftCode: blocking.shiftCode ?? null,
+    };
+  }
+
+  /**
+   * Komposisi guard untuk satu sesi target: jendela shift dievaluasi lebih
+   * dulu (terminal, butuh HRD), lalu paralel multi-sesi (bisa diselesaikan
+   * karyawan dengan Clock-Out sesi lain).
+   */
+  analyzeSessionBlock(params: {
+    targetScheduleId: number;
+    action: GuardAction;
+    workDate: string;
+    shift: SessionGuardShift | null;
+    sessions: SessionGuardParticipant[];
+    now: Date;
+  }): PunchBlock | null {
+    if (params.shift) {
+      const windowBlock = this.analyzePunchWindow({
+        scheduleId: params.targetScheduleId,
+        action: params.action,
+        workDate: params.workDate,
+        shift: params.shift,
+        now: params.now,
+      });
+      if (windowBlock) {
+        return windowBlock;
+      }
+    }
+    return this.analyzeParallelMultiAttendance({
+      targetScheduleId: params.targetScheduleId,
+      action: params.action,
+      sessions: params.sessions,
+    });
   }
 
   analyzeGeofencing(params: {

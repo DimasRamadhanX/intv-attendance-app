@@ -22,6 +22,7 @@ export function TodaySessions({
         const shift = session.shift;
         const attendance = session.attendance;
         const isOffDay = session.isOffDay || !shift;
+        const block = session.punchBlock ?? null;
 
         return (
           <article
@@ -99,14 +100,22 @@ export function TodaySessions({
             {!isOffDay && (
               <div className="session-actions">
                 {session.nextAction ? (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => onPunch(session)}
-                    disabled={disabled}
-                  >
-                    {session.nextAction === 'IN' ? 'Clock-In' : 'Clock-Out'}
-                  </button>
+                  <div className="session-action-stack">
+                    {block && (
+                      <p className="session-block-warning" role="status">
+                        {block.message}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => onPunch(session)}
+                      disabled={disabled || Boolean(block)}
+                      title={block?.message}
+                    >
+                      {session.nextAction === 'IN' ? 'Clock-In' : 'Clock-Out'}
+                    </button>
+                  </div>
                 ) : (
                   <span className="muted session-complete">
                     {attendance?.isLocked ? 'Terkunci' : 'Sesi selesai'}
