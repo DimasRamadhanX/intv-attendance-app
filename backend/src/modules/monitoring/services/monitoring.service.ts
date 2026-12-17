@@ -5,10 +5,10 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { AttendanceLog } from '../attendances/entities/attendance-log.entity';
-import { Attendance } from '../attendances/entities/attendance.entity';
-import { Employee } from '../employees/entities/employee.entity';
-import { QueryMonitoringDto } from './dto/query-monitoring.dto';
+import { AttendanceLog } from '../../attendances/entities/attendance-log.entity';
+import { Attendance } from '../../attendances/entities/attendance.entity';
+import { Employee } from '../../employees/entities/employee.entity';
+import { QueryMonitoringDto } from '../dto/query-monitoring.dto';
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 

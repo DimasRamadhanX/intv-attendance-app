@@ -8,7 +8,7 @@ import { AttendancesModule } from './modules/attendances/attendances.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { DepartmentsModule } from './modules/departments/departments.module';
 import { EmployeesModule } from './modules/employees/employees.module';
-import { HealthController } from './modules/health/health.controller';
+import { HealthController } from './modules/health/controllers/health.controller';
 import { MonitoringModule } from './modules/monitoring/monitoring.module';
 import { SchedulesModule } from './modules/schedules/schedules.module';
 import { ShiftsModule } from './modules/shifts/shifts.module';

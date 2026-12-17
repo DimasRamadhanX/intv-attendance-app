@@ -1,10 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { shiftWindow, ShiftWindowShift } from '../../common/utils/attendance.util';
+import { shiftWindow, ShiftWindowShift } from '../../../common/utils/attendance.util';
 import {
   haversineMeters,
   MysqlPointRaw,
   parseMysqlPoint,
-} from '../../common/utils/geo.util';
+} from '../../../common/utils/geo.util';
 
 export type GeofenceStatus =
   | 'VALID'

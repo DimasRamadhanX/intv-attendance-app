@@ -4,11 +4,11 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, In, Repository } from 'typeorm';
-import { Employee } from '../employees/entities/employee.entity';
-import { Shift } from '../shifts/entities/shift.entity';
-import { BulkScheduleDto } from './dto/bulk-schedule.dto';
-import { QueryScheduleDto } from './dto/query-schedule.dto';
-import { EmployeeSchedule } from './entities/employee-schedule.entity';
+import { Employee } from '../../employees/entities/employee.entity';
+import { Shift } from '../../shifts/entities/shift.entity';
+import { BulkScheduleDto } from '../dto/bulk-schedule.dto';
+import { QueryScheduleDto } from '../dto/query-schedule.dto';
+import { EmployeeSchedule } from '../entities/employee-schedule.entity';
 
 const MAX_RANGE_DAYS = 31;
 const DAY_IN_MS = 86_400_000;

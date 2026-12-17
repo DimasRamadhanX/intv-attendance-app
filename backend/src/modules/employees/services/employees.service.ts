@@ -7,20 +7,20 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
 import { DataSource, EntityManager, Repository } from 'typeorm';
-import { UserRole } from '../../common/constants/roles.constant';
-import { WorkArrangement } from '../../common/constants/work-arrangement.constant';
+import { UserRole } from '../../../common/constants/roles.constant';
+import { WorkArrangement } from '../../../common/constants/work-arrangement.constant';
 import {
   GeoPoint,
   isValidLatitude,
   isValidLongitude,
   POINT_SQL_EXPRESSION,
-} from '../../common/utils/geo.util';
-import { Department } from '../departments/entities/department.entity';
-import { User } from '../users/entities/user.entity';
-import { CreateEmployeeDto } from './dto/create-employee.dto';
-import { QueryEmployeeDto } from './dto/query-employee.dto';
-import { UpdateEmployeeDto } from './dto/update-employee.dto';
-import { Employee } from './entities/employee.entity';
+} from '../../../common/utils/geo.util';
+import { Department } from '../../departments/entities/department.entity';
+import { User } from '../../users/entities/user.entity';
+import { CreateEmployeeDto } from '../dto/create-employee.dto';
+import { QueryEmployeeDto } from '../dto/query-employee.dto';
+import { UpdateEmployeeDto } from '../dto/update-employee.dto';
+import { Employee } from '../entities/employee.entity';
 
 @Injectable()
 export class EmployeesService {

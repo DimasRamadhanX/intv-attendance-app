@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
-import { PunchType } from '../../common/constants/attendance.constant';
+import { PunchType } from '../../../common/constants/attendance.constant';
 import { AttendanceAuditService } from './attendance-audit.service';
 import {
   AuditContext,
@@ -11,9 +11,9 @@ import {
   PunchInput,
   PunchResponseData,
   StoredLog,
-} from './attendance-punch.types';
-import { PunchAction } from './dto/punch-attendance.dto';
-import { AttendanceLog } from './entities/attendance-log.entity';
+} from '../types/attendance-punch.types';
+import { PunchAction } from '../dto/punch-attendance.dto';
+import { AttendanceLog } from '../entities/attendance-log.entity';
 
 /**
  * Akses tulis/baca `attendance_logs`: pencarian idempotency key, replay

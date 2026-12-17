@@ -5,9 +5,9 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
-import { EmployeesService } from '../employees/employees.service';
-import { UsersService } from '../users/users.service';
-import { LoginDto } from './dto/login.dto';
+import { EmployeesService } from '../../employees/services/employees.service';
+import { UsersService } from '../../users/services/users.service';
+import { LoginDto } from '../dto/login.dto';
 
 @Injectable()
 export class AuthService {

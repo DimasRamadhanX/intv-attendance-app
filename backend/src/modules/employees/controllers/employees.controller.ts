@@ -9,14 +9,14 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { Roles } from '../../common/decorators/roles.decorator';
-import { UserRole } from '../../common/constants/roles.constant';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { RolesGuard } from '../../common/guards/roles.guard';
-import { CreateEmployeeDto } from './dto/create-employee.dto';
-import { QueryEmployeeDto } from './dto/query-employee.dto';
-import { UpdateEmployeeDto } from './dto/update-employee.dto';
-import { EmployeesService } from './employees.service';
+import { Roles } from '../../../common/decorators/roles.decorator';
+import { UserRole } from '../../../common/constants/roles.constant';
+import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
+import { RolesGuard } from '../../../common/guards/roles.guard';
+import { CreateEmployeeDto } from '../dto/create-employee.dto';
+import { QueryEmployeeDto } from '../dto/query-employee.dto';
+import { UpdateEmployeeDto } from '../dto/update-employee.dto';
+import { EmployeesService } from '../services/employees.service';
 
 @Controller('employees')
 @UseGuards(JwtAuthGuard, RolesGuard)

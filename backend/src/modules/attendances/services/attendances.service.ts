@@ -7,20 +7,20 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
 import { DataSource, EntityManager, Repository } from 'typeorm';
-import { AttendanceStatus } from '../../common/constants/attendance.constant';
-import { UserRole } from '../../common/constants/roles.constant';
-import { WorkArrangement } from '../../common/constants/work-arrangement.constant';
+import { AttendanceStatus } from '../../../common/constants/attendance.constant';
+import { UserRole } from '../../../common/constants/roles.constant';
+import { WorkArrangement } from '../../../common/constants/work-arrangement.constant';
 import {
   computeActualWorkMinutes,
   computeLateMinutes,
   toDateOnly,
-} from '../../common/utils/attendance.util';
+} from '../../../common/utils/attendance.util';
 import {
   isValidLatitude,
   isValidLongitude,
-} from '../../common/utils/geo.util';
-import { ProcessedImageResult } from '../../common/utils/multer.config';
-import { Employee } from '../employees/entities/employee.entity';
+} from '../../../common/utils/geo.util';
+import { ProcessedImageResult } from '../../../common/utils/multer.config';
+import { Employee } from '../../employees/entities/employee.entity';
 import { AttendanceAuditService } from './attendance-audit.service';
 import { AttendanceLogService } from './attendance-log.service';
 import {
@@ -32,16 +32,16 @@ import {
   PunchResponseData,
   SOURCE_WEB_WFH,
   SessionContext,
-} from './attendance-punch.types';
+} from '../types/attendance-punch.types';
 import {
   isDuplicateEntryError,
   normalizeFingerprint,
-} from './attendance-punch.util';
+} from '../utils/attendance-punch.util';
 import { AttendanceSessionService } from './attendance-session.service';
 import { AttendanceUtilityService } from './attendance-utility.service';
-import { PunchAction, PunchAttendanceDto } from './dto/punch-attendance.dto';
-import { QueryMyHistoryDto } from './dto/query-my-history.dto';
-import { Attendance } from './entities/attendance.entity';
+import { PunchAction, PunchAttendanceDto } from '../dto/punch-attendance.dto';
+import { QueryMyHistoryDto } from '../dto/query-my-history.dto';
+import { Attendance } from '../entities/attendance.entity';
 
 /**
  * Orkestrator portal presensi karyawan: endpoint `my-today` / `my-history`

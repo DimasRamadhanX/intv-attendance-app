@@ -11,22 +11,22 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiTags } from '@nestjs/swagger';
-import { UserRole } from '../../common/constants/roles.constant';
+import { UserRole } from '../../../common/constants/roles.constant';
 import {
   CurrentUser,
   JwtUserPayload,
-} from '../../common/decorators/current-user.decorator';
-import { Roles } from '../../common/decorators/roles.decorator';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { RolesGuard } from '../../common/guards/roles.guard';
+} from '../../../common/decorators/current-user.decorator';
+import { Roles } from '../../../common/decorators/roles.decorator';
+import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
+import { RolesGuard } from '../../../common/guards/roles.guard';
 import {
   imageUploadOptions,
   ProcessedImageResult,
   SanitizeAndCompressImagePipe,
-} from '../../common/utils/multer.config';
-import { AttendanceService } from './attendances.service';
-import { PunchAttendanceDto } from './dto/punch-attendance.dto';
-import { QueryMyHistoryDto } from './dto/query-my-history.dto';
+} from '../../../common/utils/multer.config';
+import { AttendanceService } from '../services/attendances.service';
+import { PunchAttendanceDto } from '../dto/punch-attendance.dto';
+import { QueryMyHistoryDto } from '../dto/query-my-history.dto';
 
 @ApiTags('Attendance')
 @ApiBearerAuth()

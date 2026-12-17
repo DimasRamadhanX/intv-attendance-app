@@ -2,8 +2,8 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Department } from '../departments/entities/department.entity';
 import { UsersModule } from '../users/users.module';
-import { EmployeesController } from './employees.controller';
-import { EmployeesService } from './employees.service';
+import { EmployeesController } from './controllers/employees.controller';
+import { EmployeesService } from './services/employees.service';
 import { Employee } from './entities/employee.entity';
 
 @Module({
