@@ -8,6 +8,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import { WORK_ARRANGEMENT_VALUES } from '../../../common/constants/work-arrangement.constant';
 
 export class QueryEmployeeDto {
   @IsOptional()
@@ -36,5 +37,9 @@ export class QueryEmployeeDto {
   @IsOptional()
   @IsIn(['true', 'false'])
   isActive?: 'true' | 'false';
+
+  @IsOptional()
+  @IsIn(WORK_ARRANGEMENT_VALUES)
+  workArrangement?: 'WFO' | 'WFA' | 'WFH';
 }
 

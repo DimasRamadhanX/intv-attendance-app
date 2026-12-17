@@ -12,6 +12,7 @@ import {
   PunchType,
 } from '../../common/constants/attendance.constant';
 import { UserRole } from '../../common/constants/roles.constant';
+import { WorkArrangement } from '../../common/constants/work-arrangement.constant';
 import {
   addDays,
   computeActualWorkMinutes,
@@ -27,6 +28,11 @@ import {
 import { ProcessedImageResult } from '../../common/utils/multer.config';
 import { Employee } from '../employees/entities/employee.entity';
 import { EmployeeSchedule } from '../schedules/entities/employee-schedule.entity';
+import {
+  AttendanceUtilityService,
+  AuditStatus,
+  GeofenceStatus,
+} from './attendance-utility.service';
 import { PunchAction, PunchAttendanceDto } from './dto/punch-attendance.dto';
 import { QueryMyHistoryDto } from './dto/query-my-history.dto';
 import { AttendanceLog } from './entities/attendance-log.entity';
@@ -42,7 +48,9 @@ type FailureReason =
   | 'SESSION_COMPLETED'
   | 'SESSION_LOCKED'
   | 'NO_ACTIVE_SESSION'
-  | 'SCHEDULE_NOT_PUNCHABLE';
+  | 'SCHEDULE_NOT_PUNCHABLE'
+  | 'EXPIRED_REQUEST'
+  | 'WORK_ARRANGEMENT_UNAVAILABLE';
 
 interface PunchFailure {
   status: FailureStatus;
@@ -70,7 +78,36 @@ export interface PunchInput {
   photoUrl: string;
   latitude: number | null;
   longitude: number | null;
+  accuracy?: number;
+  clientTimestampMs?: number;
+  isNativeGeolocation?: boolean;
+  reportedPlatform?: string;
+  deviceFingerprint?: string;
+  userAgent?: string;
   now?: Date;
+}
+
+interface AuditEmployeeSnapshot {
+  workArrangement: string | null;
+  homeLongitude: number | string | null;
+  homeLatitude: number | string | null;
+}
+
+interface AuditContext {
+  workArrangement: string | null;
+  gpsAccuracyM: number | null;
+  geofenceStatus: GeofenceStatus;
+  geofenceDistanceM: number | null;
+  auditStatus: AuditStatus;
+  auditFlags: string[];
+  deviceFingerprint: string | null;
+  meta: {
+    clientTimestampMs: number | null;
+    reportedPlatform: string | null;
+    isNativeGeolocation: boolean | null;
+    userAgent: string | null;
+    deviceFingerprint: string | null;
+  };
 }
 
 export interface PunchResponseData {
@@ -113,6 +150,7 @@ export class AttendanceService {
     @InjectRepository(Employee)
     private readonly employeeRepository: Repository<Employee>,
     private readonly dataSource: DataSource,
+    private readonly attendanceUtility: AttendanceUtilityService,
   ) {}
 
   async getMyToday(userId: number) {
@@ -133,6 +171,7 @@ export class AttendanceService {
         employeeCode: employee.employeeCode,
         fullName: employee.fullName,
         position: employee.position,
+        workArrangement: employee.workArrangement,
         email: employee.user?.email ?? null,
         department: employee.department
           ? {
@@ -182,6 +221,7 @@ export class AttendanceService {
     dto: PunchAttendanceDto,
     photo: ProcessedImageResult,
     headerKey?: string,
+    headers?: { userAgent?: string; deviceFingerprint?: string },
   ): Promise<PunchResponseData> {
     const employee = await this.resolveActiveEmployee(userId);
     const idempotencyKey = this.resolveIdempotencyKey(
@@ -203,6 +243,12 @@ export class AttendanceService {
       photoUrl: photo.urlPath,
       latitude,
       longitude,
+      accuracy: dto.accuracy,
+      clientTimestampMs: dto.clientTimestampMs,
+      isNativeGeolocation: dto.isNativeGeolocation,
+      reportedPlatform: dto.reportedPlatform?.trim() || undefined,
+      deviceFingerprint: this.normalizeFingerprint(headers?.deviceFingerprint),
+      userAgent: headers?.userAgent?.trim() || undefined,
     });
   }
 
@@ -211,11 +257,18 @@ export class AttendanceService {
    * dengan proses lain (mis. HRD manual punch di masa depan).
    *
    * Urutan di dalam satu transaksi:
-   * 1. Lock baris employees (serialisasi semua punch per karyawan).
-   * 2. Cek idempotency key di attendance_logs; jika ketemu kembalikan hasil lama.
-   * 3. Baca ulang jadwal + attendances terbaru (row lock).
-   * 4. Tentukan sesi & aksi, mutasi attendances, append log sukses.
-   * 5. Konflik/race: hanya append log gagal (attendances tidak diubah),
+   * 1. Lock baris employees (serialisasi semua punch per karyawan) sekaligus
+   *    ambil titik rumah (ST_Latitude/Longitude) & skema kerja.
+   * 2. Cek idempotency key di attendance_logs; jika ketemu kembalikan hasil lama
+   *    (dilakukan sebelum cek kesegaran agar retry tetap mengembalikan snapshot).
+   * 3. Hitung audit geofence + perangkat (non-blocking, dicatat ke kolom log).
+   * 4. Guard skema kerja self-service (`WEB_WFH`): karyawan `WFO` belum
+   *    dilayani portal presensi → 400 `WORK_ARRANGEMENT_UNAVAILABLE` + log gagal
+   *    (jalur `HRD_MANUAL` di masa depan tetap terbuka).
+   * 5. Guard kesegaran `clientTimestampMs` (maks. 60 detik selisih).
+   * 6. Baca ulang jadwal + attendances terbaru (row lock).
+   * 7. Tentukan sesi & aksi, mutasi attendances, append log sukses.
+   * 8. Konflik/race: hanya append log gagal (attendances tidak diubah),
    *    transaksi tetap commit, lalu lempar 409/400 setelah transaksi selesai.
    */
   async punchForEmployee(input: PunchInput): Promise<PunchResponseData> {
@@ -223,8 +276,18 @@ export class AttendanceService {
 
     const decision = await this.dataSource.transaction<PunchDecision>(
       async (manager) => {
-        const lockedEmployees = await manager.query<Array<{ id: number }>>(
-          'SELECT id FROM employees WHERE id = ? FOR UPDATE',
+        const lockedEmployees = await manager.query<
+          Array<{
+            id: number;
+            work_arrangement: string | null;
+            home_longitude: number | string | null;
+            home_latitude: number | string | null;
+          }>
+        >(
+          `SELECT id, work_arrangement,
+                  ST_Longitude(location) AS home_longitude,
+                  ST_Latitude(location) AS home_latitude
+           FROM employees WHERE id = ? FOR UPDATE`,
           [input.employeeId],
         );
         if (!Array.isArray(lockedEmployees) || lockedEmployees.length === 0) {
@@ -237,6 +300,7 @@ export class AttendanceService {
             },
           };
         }
+        const lockedEmployee = lockedEmployees[0];
 
         const replay = await this.findLogByIdempotencyKey(
           manager,
@@ -245,6 +309,48 @@ export class AttendanceService {
         );
         if (replay) {
           return this.resolveIdempotentReplay(replay);
+        }
+
+        const audit = await this.buildAuditContext(
+          manager,
+          input,
+          {
+            workArrangement: lockedEmployee.work_arrangement ?? null,
+            homeLongitude: lockedEmployee.home_longitude,
+            homeLatitude: lockedEmployee.home_latitude,
+          },
+          now,
+        );
+
+        if (
+          input.source === SOURCE_WEB_WFH &&
+          lockedEmployee.work_arrangement === WorkArrangement.WFO
+        ) {
+          const failure: PunchFailure = {
+            status: 'bad_request',
+            reason: 'WORK_ARRANGEMENT_UNAVAILABLE',
+            message:
+              'WFO attendance belum ada, sedang dalam perbaikan. Hanya presensi WFH yang tersedia saat ini.',
+          };
+          await this.appendFailureLog(manager, input, audit, now, failure);
+          return { ok: false, failure };
+        }
+
+        const freshness = this.attendanceUtility.analyzeIdempotency({
+          hasClockedInToday: false,
+          isDuplicateIdempotencyKey: false,
+          clientTimestampMs: input.clientTimestampMs,
+          serverTimestampMs: now.getTime(),
+        });
+        if (!freshness.isAllowed) {
+          const failure: PunchFailure = {
+            status: 'bad_request',
+            reason: 'EXPIRED_REQUEST',
+            message:
+              'Waktu perangkat tidak sinkron dengan server. Sinkronkan waktu perangkat lalu coba lagi.',
+          };
+          await this.appendFailureLog(manager, input, audit, now, failure);
+          return { ok: false, failure };
         }
 
         const sessions = await this.loadSessionContexts(
@@ -259,11 +365,23 @@ export class AttendanceService {
           now,
         });
         if ('failure' in selection) {
-          await this.appendFailureLog(manager, input, now, selection.failure);
+          await this.appendFailureLog(
+            manager,
+            input,
+            audit,
+            now,
+            selection.failure,
+          );
           return { ok: false, failure: selection.failure };
         }
 
-        return this.applyPunch(manager, input, selection.session, now);
+        return this.applyPunch(
+          manager,
+          input,
+          audit,
+          selection.session,
+          now,
+        );
       },
     );
 
@@ -280,6 +398,7 @@ export class AttendanceService {
   private async applyPunch(
     manager: EntityManager,
     input: PunchInput,
+    audit: AuditContext,
     session: SessionContext,
     now: Date,
   ): Promise<PunchDecision> {
@@ -291,7 +410,7 @@ export class AttendanceService {
         reason: 'SCHEDULE_NOT_PUNCHABLE',
         message: 'Sesi jadwal tidak memiliki shift',
       };
-      await this.appendFailureLog(manager, input, now, failure);
+      await this.appendFailureLog(manager, input, audit, now, failure);
       return { ok: false, failure };
     }
 
@@ -336,7 +455,7 @@ export class AttendanceService {
             message:
               'Data presensi masuk sesi ini tidak ditemukan. Muat ulang data.',
           };
-          await this.appendFailureLog(manager, input, now, failure);
+          await this.appendFailureLog(manager, input, audit, now, failure);
           return { ok: false, failure };
         }
         session.attendance.clockOut = now;
@@ -356,7 +475,7 @@ export class AttendanceService {
           message:
             'Sesi jadwal ini baru saja diproses oleh permintaan lain. Muat ulang data.',
         };
-        await this.appendFailureLog(manager, input, now, failure, {
+        await this.appendFailureLog(manager, input, audit, now, failure, {
           errorCode: 'ER_DUP_ENTRY',
         });
         return { ok: false, failure };
@@ -391,6 +510,7 @@ export class AttendanceService {
       photoUrl: input.photoUrl,
       latitude: input.latitude,
       longitude: input.longitude,
+      ...this.auditColumns(audit),
       rawPayload: {
         result: 'SUCCESS',
         idempotencyKey: input.idempotencyKey,
@@ -398,6 +518,7 @@ export class AttendanceService {
         action,
         scheduleId: session.schedule.id,
         attendanceId: attendance.id,
+        audit: this.serializeAudit(audit),
         response: serializedSnapshot,
       },
     });
@@ -690,6 +811,7 @@ export class AttendanceService {
   private async appendFailureLog(
     manager: EntityManager,
     input: PunchInput,
+    audit: AuditContext,
     now: Date,
     failure: PunchFailure,
     extra?: Record<string, unknown>,
@@ -702,6 +824,7 @@ export class AttendanceService {
       photoUrl: input.photoUrl,
       latitude: input.latitude,
       longitude: input.longitude,
+      ...this.auditColumns(audit),
       rawPayload: {
         result: 'FAILED',
         status: failure.status,
@@ -712,10 +835,116 @@ export class AttendanceService {
         requestedScheduleId: input.scheduleId ?? null,
         requestedAction: input.actionHint ?? null,
         attemptedAt: now.toISOString(),
+        audit: this.serializeAudit(audit),
         ...(extra ?? {}),
       },
     });
     await manager.save(AttendanceLog, log);
+  }
+
+  private async buildAuditContext(
+    manager: EntityManager,
+    input: PunchInput,
+    employee: AuditEmployeeSnapshot,
+    now: Date,
+  ): Promise<AuditContext> {
+    const hasHomePoint =
+      employee.homeLongitude !== null &&
+      employee.homeLongitude !== undefined &&
+      employee.homeLatitude !== null &&
+      employee.homeLatitude !== undefined;
+    const geofence = this.attendanceUtility.analyzeGeofencing({
+      latitude: input.latitude ?? undefined,
+      longitude: input.longitude ?? undefined,
+      accuracy: input.accuracy,
+      employeeHomePoint: hasHomePoint
+        ? {
+            x: Number(employee.homeLongitude),
+            y: Number(employee.homeLatitude),
+          }
+        : null,
+    });
+    const isDeviceUsedByOtherUserToday =
+      await this.isDeviceUsedByOtherUserToday(manager, input, now);
+    const device = this.attendanceUtility.analyzeWebDevice({
+      headerUserAgent: input.userAgent,
+      reportedPlatform: input.reportedPlatform,
+      isNativeGeolocation: input.isNativeGeolocation,
+      isDeviceUsedByOtherUserToday,
+    });
+    const summary = this.attendanceUtility.summarizeAudit(geofence, device);
+    const deviceFingerprint = input.deviceFingerprint ?? null;
+
+    return {
+      workArrangement: employee.workArrangement,
+      gpsAccuracyM: input.accuracy ?? null,
+      geofenceStatus: geofence.status,
+      geofenceDistanceM: geofence.distanceMeters,
+      auditStatus: summary.auditStatus,
+      auditFlags: summary.auditFlags,
+      deviceFingerprint,
+      meta: {
+        clientTimestampMs: input.clientTimestampMs ?? null,
+        reportedPlatform: input.reportedPlatform ?? null,
+        isNativeGeolocation: input.isNativeGeolocation ?? null,
+        userAgent: input.userAgent ?? null,
+        deviceFingerprint,
+      },
+    };
+  }
+
+  private async isDeviceUsedByOtherUserToday(
+    manager: EntityManager,
+    input: PunchInput,
+    now: Date,
+  ): Promise<boolean> {
+    if (!input.deviceFingerprint) {
+      return false;
+    }
+    const dayStart = parseDateOnly(toDateOnly(now));
+    const dayEnd = addDays(dayStart, 1);
+    const rows = await manager.query<Array<{ id: number }>>(
+      `SELECT id FROM attendance_logs
+       WHERE device_fingerprint = ?
+         AND employee_id <> ?
+         AND punched_at >= ?
+         AND punched_at < ?
+       LIMIT 1`,
+      [input.deviceFingerprint, input.employeeId, dayStart, dayEnd],
+    );
+    return Array.isArray(rows) && rows.length > 0;
+  }
+
+  private auditColumns(audit: AuditContext) {
+    return {
+      workArrangement: audit.workArrangement,
+      gpsAccuracyM: audit.gpsAccuracyM,
+      geofenceStatus: audit.geofenceStatus,
+      geofenceDistanceM: audit.geofenceDistanceM,
+      auditStatus: audit.auditStatus,
+      auditFlags: audit.auditFlags,
+      deviceFingerprint: audit.deviceFingerprint,
+    };
+  }
+
+  private serializeAudit(audit: AuditContext): Record<string, unknown> {
+    return {
+      ...audit.meta,
+      workArrangement: audit.workArrangement,
+      gpsAccuracyM: audit.gpsAccuracyM,
+      geofenceStatus: audit.geofenceStatus,
+      geofenceDistanceM: audit.geofenceDistanceM,
+      auditStatus: audit.auditStatus,
+      auditFlags: audit.auditFlags,
+    };
+  }
+
+  private normalizeFingerprint(value?: string): string | undefined {
+    const trimmed = value?.trim();
+    if (!trimmed) {
+      return undefined;
+    }
+    return trimmed.slice(0, 100);
   }
 
   private async loadAttendanceWithRelations(

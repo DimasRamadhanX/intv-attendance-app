@@ -58,12 +58,15 @@ export class AttendanceController {
     @UploadedFile(new SanitizeAndCompressImagePipe())
     photo: ProcessedImageResult,
     @Headers('idempotency-key') idempotencyKey?: string,
+    @Headers('user-agent') userAgent?: string,
+    @Headers('x-device-fingerprint') deviceFingerprint?: string,
   ) {
     return this.attendanceService.punchAsEmployee(
       Number(user.userId),
       dto,
       photo,
       idempotencyKey,
+      { userAgent, deviceFingerprint },
     );
   }
 }

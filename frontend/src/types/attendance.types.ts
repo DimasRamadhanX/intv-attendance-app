@@ -1,5 +1,14 @@
+import { WorkArrangement } from '../constants/work-arrangement';
 import { Employee } from './employee.types';
 import { Shift } from './shift.types';
+
+export type GeofenceStatus =
+  | 'VALID'
+  | 'OUT_OF_RADIUS'
+  | 'LOW_GPS_ACCURACY'
+  | 'NO_REGISTERED_POINT';
+
+export type AuditStatus = 'VALID' | 'FLAGGED' | GeofenceStatus;
 
 export type AttendanceStatus =
   | 'PRESENT'
@@ -41,6 +50,13 @@ export interface AttendanceLog {
   latitude: number | null;
   longitude: number | null;
   rawPayload: Record<string, unknown> | null;
+  workArrangement: WorkArrangement | null;
+  gpsAccuracyM: number | null;
+  geofenceStatus: GeofenceStatus | null;
+  geofenceDistanceM: number | null;
+  auditStatus: AuditStatus | null;
+  auditFlags: string[] | null;
+  deviceFingerprint: string | null;
 }
 
 export interface MonitoringResponse {
@@ -88,6 +104,7 @@ export interface MyTodayEmployee {
   employeeCode: string;
   fullName: string;
   position: string | null;
+  workArrangement: WorkArrangement;
   email: string | null;
   department: { id: number; code: string; name: string } | null;
 }

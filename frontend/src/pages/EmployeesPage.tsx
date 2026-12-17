@@ -2,6 +2,7 @@ import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { DataTable, DataTableColumn } from '../components/common/DataTable';
 import { EmployeeFormModal } from '../components/employees/EmployeeFormModal';
 import { API_ENDPOINTS } from '../constants/routes';
+import { WORK_ARRANGEMENT_OPTIONS } from '../constants/work-arrangement';
 import { api, getErrorMessage } from '../lib/api';
 import { ApiEnvelope } from '../types/api.types';
 import { Department } from '../types/department.types';
@@ -21,6 +22,7 @@ export function EmployeesPage() {
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('');
+  const [workArrangementFilter, setWorkArrangementFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(DEFAULT_LIMIT);
@@ -39,6 +41,7 @@ export function EmployeesPage() {
       };
       if (search) params.search = search;
       if (departmentFilter) params.departmentId = departmentFilter;
+      if (workArrangementFilter) params.workArrangement = workArrangementFilter;
       if (statusFilter) params.isActive = statusFilter;
 
       const response = await api.get<ApiEnvelope<EmployeeListResponse>>(
@@ -52,7 +55,7 @@ export function EmployeesPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, limit, search, departmentFilter, statusFilter]);
+  }, [page, limit, search, departmentFilter, workArrangementFilter, statusFilter]);
 
   useEffect(() => {
     loadEmployees();
@@ -147,6 +150,17 @@ export function EmployeesPage() {
       render: (employee) => employee.position ?? '-',
     },
     {
+      key: 'workArrangement',
+      header: 'Skema Kerja',
+      render: (employee) => (
+        <span
+          className={`badge badge-${(employee.workArrangement ?? 'WFH').toLowerCase()}`}
+        >
+          {employee.workArrangement ?? '-'}
+        </span>
+      ),
+    },
+    {
       key: 'location',
       header: 'Lokasi',
       className: 'tabular',
@@ -239,6 +253,20 @@ export function EmployeesPage() {
           {departments.map((department) => (
             <option key={department.id} value={department.id}>
               {department.name}
+            </option>
+          ))}
+        </select>
+        <select
+          value={workArrangementFilter}
+          onChange={(event) => {
+            setWorkArrangementFilter(event.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">Semua skema kerja</option>
+          {WORK_ARRANGEMENT_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
             </option>
           ))}
         </select>

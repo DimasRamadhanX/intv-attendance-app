@@ -1,4 +1,5 @@
 import { UserRole } from '../constants/roles';
+import { WorkArrangement } from '../constants/work-arrangement';
 import { Department } from './department.types';
 
 export interface EmployeeUser {
@@ -18,6 +19,7 @@ export interface Employee {
   department: Department | null;
   hireDate: string | null;
   isActive: boolean;
+  workArrangement: WorkArrangement;
   latitude: number | null;
   longitude: number | null;
   user: EmployeeUser | null;
@@ -39,6 +41,7 @@ export interface CreateEmployeePayload {
   departmentId: number | null;
   position: string | null;
   hireDate: string | null;
+  workArrangement: WorkArrangement;
   latitude: number | null;
   longitude: number | null;
 }
@@ -51,6 +54,7 @@ export interface UpdateEmployeePayload {
   hireDate: string | null;
   role: UserRole;
   isActive: boolean;
+  workArrangement: WorkArrangement;
   latitude: number | null;
   longitude: number | null;
 }

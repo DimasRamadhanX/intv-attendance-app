@@ -52,6 +52,7 @@ export class AuthService {
         role: user.role,
         employeeId: employee?.id ?? null,
         employeeName: employee?.fullName ?? null,
+        workArrangement: employee?.workArrangement ?? null,
       },
     };
   }
@@ -70,6 +71,7 @@ export class AuthService {
       role: user.role,
       employeeId: employee?.id ?? null,
       employeeName: employee?.fullName ?? null,
+      workArrangement: employee?.workArrangement ?? null,
     };
   }
 }

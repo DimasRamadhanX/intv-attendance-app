@@ -13,6 +13,7 @@ import {
   MinLength,
 } from 'class-validator';
 import { UserRole } from '../../../common/constants/roles.constant';
+import { WorkArrangement } from '../../../common/constants/work-arrangement.constant';
 
 export class CreateEmployeeDto {
   @IsEmail()
@@ -48,6 +49,10 @@ export class CreateEmployeeDto {
   @IsOptional()
   @IsDateString()
   hireDate?: string | null;
+
+  @IsOptional()
+  @IsEnum(WorkArrangement)
+  workArrangement?: WorkArrangement;
 
   @IsOptional()
   @IsNumber()

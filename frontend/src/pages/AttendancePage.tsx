@@ -3,6 +3,10 @@ import { PunchModal } from '../components/attendance/PunchModal';
 import { TodaySessions } from '../components/attendance/TodaySessions';
 import { DataTable, DataTableColumn } from '../components/common/DataTable';
 import { API_ENDPOINTS } from '../constants/routes';
+import {
+  WORK_ARRANGEMENT_UNAVAILABLE_MESSAGE,
+  WorkArrangement,
+} from '../constants/work-arrangement';
 import { useAuth } from '../context/AuthContext';
 import { api, getErrorMessage, resolveAssetUrl } from '../lib/api';
 import { formatDate, formatTime, formatTimeOfDate } from '../lib/format';
@@ -94,6 +98,13 @@ export function AttendancePage() {
   const [punchTarget, setPunchTarget] = useState<PunchTarget | null>(null);
   const [notice, setNotice] = useState('');
 
+  // Setelah `my-today` termuat pakai nilai tersier (paling segar); sebelum itu
+  // pakai payload auth agar karyawan WFO tidak sempat melihat UI presensi.
+  const workArrangement: WorkArrangement | null = today
+    ? today.employee.workArrangement
+    : (user?.workArrangement ?? null);
+  const isWorkArrangementBlocked = workArrangement === 'WFO';
+
   const applyToday = useCallback((data: MyTodayResponse) => {
     setToday(data);
     const serverMs = new Date(data.serverTime).getTime();
@@ -145,8 +156,18 @@ export function AttendancePage() {
   }, [loadToday]);
 
   useEffect(() => {
+    if (isWorkArrangementBlocked) {
+      return;
+    }
     loadHistory();
-  }, [loadHistory, historyRefreshKey]);
+  }, [loadHistory, historyRefreshKey, isWorkArrangementBlocked]);
+
+  useEffect(() => {
+    if (isWorkArrangementBlocked) {
+      setPunchTarget(null);
+      setNotice('');
+    }
+  }, [isWorkArrangementBlocked]);
 
   useEffect(() => {
     const timer = setInterval(() => setClockTick((value) => value + 1), 1000);
@@ -319,11 +340,37 @@ export function AttendancePage() {
       }`
     : user?.employeeName || user?.email || 'Portal karyawan';
 
+  if (isWorkArrangementBlocked) {
+    return (
+      <section className="page employee-portal">
+        <div className="card attendance-unavailable">
+          <span className="badge badge-wfo">WFO</span>
+          <p className="attendance-unavailable-caption">
+            {WORK_ARRANGEMENT_UNAVAILABLE_MESSAGE}
+          </p>
+          <p className="muted attendance-unavailable-employee">
+            {employeeLabel}
+          </p>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="page employee-portal">
       <header className="page-header">
         <div>
-          <h1>Presensi WFH</h1>
+          <h1>
+            Presensi WFH
+            {workArrangement && (
+              <span
+                className={`badge badge-${workArrangement.toLowerCase()}`}
+                style={{ marginLeft: 8, verticalAlign: 'middle' }}
+              >
+                {workArrangement}
+              </span>
+            )}
+          </h1>
           <p>{employeeLabel}</p>
         </div>
         <div className="server-clock">
@@ -394,6 +441,7 @@ export function AttendancePage() {
         <PunchModal
           session={punchTarget.session}
           action={punchTarget.action}
+          serverOffsetMs={serverOffsetMs}
           onClose={() => setPunchTarget(null)}
           onSuccess={handlePunchSuccess}
           onConflict={handlePunchConflict}

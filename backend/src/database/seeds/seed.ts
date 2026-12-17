@@ -10,6 +10,7 @@ import {
   PunchType,
 } from '../../common/constants/attendance.constant';
 import { UserRole } from '../../common/constants/roles.constant';
+import { WorkArrangement } from '../../common/constants/work-arrangement.constant';
 import { POINT_SQL_EXPRESSION } from '../../common/utils/geo.util';
 import { UPLOAD_DIR } from '../../common/utils/multer.config';
 import { AttendanceLog } from '../../modules/attendances/entities/attendance-log.entity';
@@ -31,6 +32,7 @@ interface SeedAccount {
   position: string;
   departmentCode: string;
   hireDate: string;
+  workArrangement: WorkArrangement;
   latitude?: number;
   longitude?: number;
 }
@@ -93,6 +95,7 @@ const ACCOUNTS: SeedAccount[] = [
     position: 'HRD Manager',
     departmentCode: 'HR',
     hireDate: '2022-06-01',
+    workArrangement: WorkArrangement.WFO,
     latitude: -6.2088,
     longitude: 106.8456,
   },
@@ -104,6 +107,7 @@ const ACCOUNTS: SeedAccount[] = [
     position: 'HR Staff',
     departmentCode: 'HR',
     hireDate: '2025-02-03',
+    workArrangement: WorkArrangement.WFO,
     latitude: -6.2115,
     longitude: 106.8472,
   },
@@ -115,6 +119,7 @@ const ACCOUNTS: SeedAccount[] = [
     position: 'HR Manager',
     departmentCode: 'HR',
     hireDate: '2023-01-02',
+    workArrangement: WorkArrangement.WFA,
   },
   {
     email: 'employee@example.com',
@@ -124,6 +129,7 @@ const ACCOUNTS: SeedAccount[] = [
     position: 'Staff Administrasi',
     departmentCode: 'HR',
     hireDate: '2024-01-15',
+    workArrangement: WorkArrangement.WFH,
   },
   {
     email: 'budi@example.com',
@@ -133,6 +139,7 @@ const ACCOUNTS: SeedAccount[] = [
     position: 'Software Engineer',
     departmentCode: 'ENG',
     hireDate: '2024-02-01',
+    workArrangement: WorkArrangement.WFO,
   },
   {
     email: 'siti@example.com',
@@ -142,6 +149,7 @@ const ACCOUNTS: SeedAccount[] = [
     position: 'Operations Staff',
     departmentCode: 'OPS',
     hireDate: '2024-03-11',
+    workArrangement: WorkArrangement.WFA,
   },
   {
     email: 'andi@example.com',
@@ -151,6 +159,7 @@ const ACCOUNTS: SeedAccount[] = [
     position: 'Operations Staff',
     departmentCode: 'OPS',
     hireDate: '2024-06-03',
+    workArrangement: WorkArrangement.WFO,
   },
 ];
 
@@ -257,6 +266,7 @@ export class SeedService implements OnApplicationBootstrap {
           position: account.position,
           hireDate: account.hireDate,
           isActive: true,
+          workArrangement: account.workArrangement,
         }),
       );
 
@@ -483,6 +493,7 @@ export class SeedService implements OnApplicationBootstrap {
           punchType: PunchType.IN,
           source: 'WEB_WFH',
           photoUrl,
+          workArrangement: employee.workArrangement,
         }),
         this.attendanceLogRepository.create({
           employeeId: employee.id,
@@ -490,6 +501,7 @@ export class SeedService implements OnApplicationBootstrap {
           punchType: PunchType.OUT,
           source: 'WEB_WFH',
           photoUrl,
+          workArrangement: employee.workArrangement,
         }),
       ]);
     }

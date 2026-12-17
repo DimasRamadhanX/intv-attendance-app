@@ -4,6 +4,7 @@ import { Employee } from '../employees/entities/employee.entity';
 import { EmployeeSchedule } from '../schedules/entities/employee-schedule.entity';
 import { AttendanceController } from './attendances.controller';
 import { AttendanceService } from './attendances.service';
+import { AttendanceUtilityService } from './attendance-utility.service';
 import { AttendanceLog } from './entities/attendance-log.entity';
 import { Attendance } from './entities/attendance.entity';
 
@@ -17,8 +18,8 @@ import { Attendance } from './entities/attendance.entity';
     ]),
   ],
   controllers: [AttendanceController],
-  providers: [AttendanceService],
-  exports: [TypeOrmModule, AttendanceService],
+  providers: [AttendanceService, AttendanceUtilityService],
+  exports: [TypeOrmModule, AttendanceService, AttendanceUtilityService],
 })
 export class AttendancesModule {}
 

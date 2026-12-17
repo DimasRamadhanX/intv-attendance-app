@@ -1,4 +1,5 @@
 import { Column, Entity, JoinColumn, ManyToOne, OneToOne } from 'typeorm';
+import { WorkArrangement } from '../../../common/constants/work-arrangement.constant';
 import { BaseEntity } from '../../../database/entities/base.entity';
 import { Department } from '../../departments/entities/department.entity';
 import { User } from '../../users/entities/user.entity';
@@ -39,6 +40,14 @@ export class Employee extends BaseEntity {
 
   @Column({ name: 'is_active', type: 'boolean', default: true })
   isActive!: boolean;
+
+  @Column({
+    name: 'work_arrangement',
+    type: 'enum',
+    enum: WorkArrangement,
+    default: WorkArrangement.WFH,
+  })
+  workArrangement!: WorkArrangement;
 
   /**
    * Titik lokasi GIS native MySQL (`POINT SRID 4326`, latitude lalu longitude).

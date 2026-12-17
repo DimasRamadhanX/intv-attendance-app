@@ -2,6 +2,11 @@ import axios from 'axios';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { API_ENDPOINTS } from '../../constants/routes';
 import { api, getErrorMessage } from '../../lib/api';
+import {
+  getDeviceFingerprint,
+  getReportedPlatform,
+  isNativeGeolocationApi,
+} from '../../lib/device';
 import { formatTime } from '../../lib/format';
 import { createIdempotencyKey } from '../../lib/idempotency';
 import { ApiEnvelope } from '../../types/api.types';
@@ -18,6 +23,7 @@ const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024;
 interface PunchModalProps {
   session: TodaySession;
   action: PunchAction;
+  serverOffsetMs?: number | null;
   onClose: () => void;
   onSuccess: (result: PunchResponse) => void;
   onConflict: () => void;
@@ -26,6 +32,7 @@ interface PunchModalProps {
 export function PunchModal({
   session,
   action,
+  serverOffsetMs,
   onClose,
   onSuccess,
   onConflict,
@@ -34,6 +41,7 @@ export function PunchModal({
   const [previewUrl, setPreviewUrl] = useState('');
   const [latitude, setLatitude] = useState('');
   const [longitude, setLongitude] = useState('');
+  const [accuracy, setAccuracy] = useState('');
   const [locating, setLocating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -84,6 +92,11 @@ export function PunchModal({
       (position) => {
         setLatitude(position.coords.latitude.toFixed(6));
         setLongitude(position.coords.longitude.toFixed(6));
+        setAccuracy(
+          Number.isFinite(position.coords.accuracy)
+            ? String(Math.round(position.coords.accuracy))
+            : '',
+        );
         setLocating(false);
       },
       () => {
@@ -125,9 +138,20 @@ export function PunchModal({
     formData.append('scheduleId', String(session.scheduleId));
     formData.append('action', action);
     formData.append('idempotencyKey', idempotencyKeyRef.current);
+    formData.append(
+      'clientTimestampMs',
+      String(Date.now() + (serverOffsetMs ?? 0)),
+    );
+    formData.append('reportedPlatform', getReportedPlatform());
+    if ('geolocation' in navigator) {
+      formData.append('isNativeGeolocation', String(isNativeGeolocationApi()));
+    }
     if (hasLatitude && hasLongitude) {
       formData.append('latitude', latitude.trim());
       formData.append('longitude', longitude.trim());
+      if (accuracy.trim() !== '') {
+        formData.append('accuracy', accuracy.trim());
+      }
     }
 
     try {
@@ -136,7 +160,10 @@ export function PunchModal({
         formData,
         {
           timeout: 30_000,
-          headers: { 'Idempotency-Key': idempotencyKeyRef.current },
+          headers: {
+            'Idempotency-Key': idempotencyKeyRef.current,
+            'X-Device-Fingerprint': getDeviceFingerprint(),
+          },
         },
       );
       onSuccess(response.data.data);
@@ -218,6 +245,7 @@ export function PunchModal({
                 onClick={() => {
                   setLatitude('');
                   setLongitude('');
+                  setAccuracy('');
                 }}
                 disabled={submitting}
               >
@@ -227,7 +255,9 @@ export function PunchModal({
           </div>
           <span className="muted">
             {latitude && longitude
-              ? `Lokasi terlampir: ${latitude}, ${longitude}`
+              ? `Lokasi terlampir: ${latitude}, ${longitude}${
+                  accuracy ? ` (±${accuracy} m)` : ''
+                }`
               : 'Lokasi opsional; foto bukti tetap wajib.'}
           </span>
         </div>

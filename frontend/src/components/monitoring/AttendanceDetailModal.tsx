@@ -11,8 +11,33 @@ import { ApiEnvelope } from '../../types/api.types';
 import {
   AttendanceLogsResponse,
   AttendanceRecord,
+  AuditStatus,
 } from '../../types/attendance.types';
 import { Modal } from '../common/Modal';
+
+function auditBadgeClass(status: AuditStatus | null): string {
+  if (!status) {
+    return 'badge badge-off';
+  }
+  if (status === 'VALID') {
+    return 'badge badge-present';
+  }
+  if (
+    status === 'FLAGGED' ||
+    status === 'OUT_OF_RADIUS' ||
+    status === 'LOW_GPS_ACCURACY'
+  ) {
+    return 'badge badge-late';
+  }
+  return 'badge badge-off';
+}
+
+function formatMeters(value: number | null): string {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) {
+    return '-';
+  }
+  return `${Math.round(Number(value))} m`;
+}
 
 interface AttendanceDetailModalProps {
   record: AttendanceRecord;
@@ -59,6 +84,18 @@ export function AttendanceDetailModal({
         <div>
           <span className="detail-label">Departemen</span>
           <strong>{record.employee.department?.name ?? '-'}</strong>
+        </div>
+        <div>
+          <span className="detail-label">Skema Kerja</span>
+          <strong>
+            <span
+              className={`badge badge-${(
+                record.employee.workArrangement ?? 'WFH'
+              ).toLowerCase()}`}
+            >
+              {record.employee.workArrangement ?? '-'}
+            </span>
+          </strong>
         </div>
         <div>
           <span className="detail-label">Tanggal</span>
@@ -117,18 +154,20 @@ export function AttendanceDetailModal({
                 <th>Tipe</th>
                 <th>Sumber</th>
                 <th>Foto</th>
+                <th>Audit</th>
               </tr>
             </thead>
             <tbody>
               {logs.logs.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="muted">
+                  <td colSpan={5} className="muted">
                     Tidak ada log tap pada tanggal ini.
                   </td>
                 </tr>
               ) : (
                 logs.logs.map((log) => {
                   const photo = resolveAssetUrl(log.photoUrl);
+                  const flags = log.auditFlags ?? [];
                   return (
                     <tr key={log.id}>
                       <td className="tabular">{formatDateTime(log.punchedAt)}</td>
@@ -139,6 +178,48 @@ export function AttendanceDetailModal({
                           <a href={photo} target="_blank" rel="noreferrer">
                             Lihat foto
                           </a>
+                        ) : (
+                          '-'
+                        )}
+                      </td>
+                      <td>
+                        {log.auditStatus ? (
+                          <>
+                            <span className={auditBadgeClass(log.auditStatus)}>
+                              {log.auditStatus}
+                            </span>
+                            {log.geofenceStatus &&
+                              log.geofenceStatus !== log.auditStatus && (
+                                <span className="muted">
+                                  {' '}
+                                  · {log.geofenceStatus}
+                                </span>
+                              )}
+                            <div className="muted" style={{ fontSize: 12 }}>
+                              {log.geofenceDistanceM !== null && (
+                                <>Jarak {formatMeters(log.geofenceDistanceM)}</>
+                              )}
+                              {log.gpsAccuracyM !== null && (
+                                <>
+                                  {log.geofenceDistanceM !== null ? ' · ' : ''}
+                                  Akurasi ±{Math.round(Number(log.gpsAccuracyM))} m
+                                </>
+                              )}
+                              {log.workArrangement && (
+                                <> · {log.workArrangement}</>
+                              )}
+                            </div>
+                            {flags.length > 0 && (
+                              <div className="muted" style={{ fontSize: 12 }}>
+                                Flag: {flags.join(', ')}
+                              </div>
+                            )}
+                            {log.deviceFingerprint && (
+                              <div className="muted" style={{ fontSize: 12 }}>
+                                Perangkat: {log.deviceFingerprint.slice(0, 18)}…
+                              </div>
+                            )}
+                          </>
                         ) : (
                           '-'
                         )}

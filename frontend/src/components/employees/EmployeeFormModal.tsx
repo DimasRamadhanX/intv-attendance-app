@@ -1,6 +1,11 @@
 import { FormEvent, useState } from 'react';
 import { USER_ROLES, UserRole } from '../../constants/roles';
 import { API_ENDPOINTS } from '../../constants/routes';
+import {
+  WORK_ARRANGEMENTS,
+  WORK_ARRANGEMENT_OPTIONS,
+  WorkArrangement,
+} from '../../constants/work-arrangement';
 import { api, getErrorMessage } from '../../lib/api';
 import { Department } from '../../types/department.types';
 import {
@@ -35,6 +40,9 @@ export function EmployeeFormModal({
   );
   const [position, setPosition] = useState(employee?.position ?? '');
   const [hireDate, setHireDate] = useState(employee?.hireDate ?? '');
+  const [workArrangement, setWorkArrangement] = useState<WorkArrangement>(
+    employee?.workArrangement ?? WORK_ARRANGEMENTS.WFH,
+  );
   const [latitude, setLatitude] = useState(
     employee?.latitude !== null && employee?.latitude !== undefined
       ? String(employee.latitude)
@@ -128,6 +136,7 @@ export function EmployeeFormModal({
           departmentId: departmentValue,
           position: position.trim() || null,
           hireDate: hireDate || null,
+          workArrangement,
           role,
           isActive,
           ...locationPayload,
@@ -143,6 +152,7 @@ export function EmployeeFormModal({
           departmentId: departmentValue,
           position: position.trim() || null,
           hireDate: hireDate || null,
+          workArrangement,
           ...locationPayload,
         };
         await api.post(API_ENDPOINTS.EMPLOYEES, payload);
@@ -232,6 +242,21 @@ export function EmployeeFormModal({
             value={hireDate}
             onChange={(event) => setHireDate(event.target.value)}
           />
+        </label>
+        <label className="field">
+          <span>Skema Kerja</span>
+          <select
+            value={workArrangement}
+            onChange={(event) =>
+              setWorkArrangement(event.target.value as WorkArrangement)
+            }
+          >
+            {WORK_ARRANGEMENT_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
         </label>
         <div className="field-full location-section">
           <div className="location-header">

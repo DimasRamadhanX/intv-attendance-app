@@ -568,6 +568,24 @@ input[type='checkbox'] {
   border-color: var(--hrd-border);
 }
 
+.badge-wfo {
+  background: #e8f1fb;
+  color: #1d4e89;
+  border-color: #bcd4ee;
+}
+
+.badge-wfa {
+  background: #f3ecfb;
+  color: #5b3a8a;
+  border-color: #d7c6ef;
+}
+
+.badge-wfh {
+  background: var(--hrd-positive-bg);
+  color: var(--hrd-positive-text);
+  border-color: var(--hrd-positive-border);
+}
+
 /* Forms */
 
 .form-grid {
@@ -1136,6 +1154,31 @@ input[type='checkbox'] {
   flex-wrap: wrap;
 }
 
+.attendance-unavailable {
+  min-height: 320px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 32px 24px;
+  text-align: center;
+}
+
+.attendance-unavailable-caption {
+  margin: 0;
+  max-width: 420px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--emp-ink);
+}
+
+.attendance-unavailable-employee {
+  margin: 0;
+  font-size: 13px;
+}
+
 @media (max-width: 768px) {
   .server-clock {
     align-items: flex-start;
@@ -1149,6 +1192,11 @@ input[type='checkbox'] {
   .session-actions {
     width: 100%;
     justify-content: flex-start;
+  }
+
+  .attendance-unavailable {
+    min-height: 240px;
+    padding: 24px 16px;
   }
 }
 

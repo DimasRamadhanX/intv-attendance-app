@@ -8,6 +8,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import { UserRole } from '../../common/constants/roles.constant';
+import { WorkArrangement } from '../../common/constants/work-arrangement.constant';
 import {
   GeoPoint,
   isValidLatitude,
@@ -71,6 +72,7 @@ export class EmployeesService {
         position: dto.position?.trim() ?? null,
         hireDate: dto.hireDate ?? null,
         isActive: true,
+        workArrangement: dto.workArrangement ?? WorkArrangement.WFH,
       });
       const savedEmployee = await manager.save(Employee, employee);
 
@@ -114,6 +116,11 @@ export class EmployeesService {
     if (query.isActive !== undefined) {
       qb.andWhere('employee.isActive = :isActive', {
         isActive: query.isActive === 'true',
+      });
+    }
+    if (query.workArrangement !== undefined) {
+      qb.andWhere('employee.workArrangement = :workArrangement', {
+        workArrangement: query.workArrangement,
       });
     }
 
@@ -167,6 +174,9 @@ export class EmployeesService {
     }
     if (dto.hireDate !== undefined) {
       employee.hireDate = dto.hireDate;
+    }
+    if (dto.workArrangement !== undefined) {
+      employee.workArrangement = dto.workArrangement;
     }
     if (dto.isActive !== undefined) {
       employee.isActive = dto.isActive;

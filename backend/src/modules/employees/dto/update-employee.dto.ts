@@ -11,6 +11,7 @@ import {
   Min,
 } from 'class-validator';
 import { UserRole } from '../../../common/constants/roles.constant';
+import { WorkArrangement } from '../../../common/constants/work-arrangement.constant';
 
 export class UpdateEmployeeDto {
   @IsOptional()
@@ -35,6 +36,10 @@ export class UpdateEmployeeDto {
   @IsOptional()
   @IsDateString()
   hireDate?: string | null;
+
+  @IsOptional()
+  @IsEnum(WorkArrangement)
+  workArrangement?: WorkArrangement;
 
   @IsOptional()
   @IsEnum(UserRole)
