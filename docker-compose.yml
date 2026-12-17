@@ -31,7 +31,9 @@ services:
       PORT: 3000
       # Samakan zona waktu agar tanggal absensi/roster konsisten WIB.
       TZ: Asia/Jakarta
-      DB_HOST: ${DB_HOST}
+      # Di dalam jaringan Compose database selalu db:3306; nilai DB_HOST di
+      # .env (localhost) hanya dipakai backend saat dev lokal.
+      DB_HOST: db
       DB_PORT: 3306
       DB_USERNAME: ${DB_USERNAME}
       DB_PASSWORD: ${DB_PASSWORD}

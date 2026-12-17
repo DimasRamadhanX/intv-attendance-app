@@ -9,7 +9,13 @@ import { TransformInterceptor } from './common/interceptors/transform.intercepto
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
-  app.use(helmet());
+  // CORP cross-origin agar file statis /uploads/* tetap bisa dimuat bila
+  // frontend diakses dari origin berbeda (mis. dev dengan API absolut).
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+    }),
+  );
   app.enableCors({
     origin: true,
     credentials: true,

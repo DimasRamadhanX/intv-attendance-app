@@ -4,7 +4,7 @@ import { AttendanceDetailModal } from '../components/monitoring/AttendanceDetail
 import { API_ENDPOINTS } from '../constants/routes';
 import { api, getErrorMessage } from '../lib/api';
 import {
-  dateInputFromToday,
+  currentWeekRange,
   formatDate,
   formatTime,
   formatTimeOfDate,
@@ -90,8 +90,8 @@ export function MonitoringPage() {
     limit: DEFAULT_LIMIT,
   });
   const [departments, setDepartments] = useState<Department[]>([]);
-  const [startDate, setStartDate] = useState(dateInputFromToday(-6));
-  const [endDate, setEndDate] = useState(dateInputFromToday(0));
+  const [startDate, setStartDate] = useState(() => currentWeekRange().start);
+  const [endDate, setEndDate] = useState(() => currentWeekRange().end);
   const [departmentFilter, setDepartmentFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [searchInput, setSearchInput] = useState('');

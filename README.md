@@ -1,9 +1,10 @@
+```markdown
 # Intv Attendance App
 
 Aplikasi presensi WFH & monitoring karyawan multi-shift (NestJS + MySQL + React).
-Status: Fase 0 (fondasi DB, auth/RBAC, master data), Fase 1 (portal HRD: roster + monitoring view-only), Fase 2 (portal karyawan: presensi WFH smart clock-in/clock-out + riwayat pribadi), dan utilitas audit absensi (geofence, integritas perangkat, kesegaran permintaan, skema kerja WFO/WFA/WFH) selesai.
+Fase 0 (DB, auth/RBAC, master data), Fase 1 (portal HRD: roster + monitoring view-only), Fase 2 (portal karyawan: presensi WFH + riwayat), plus utilitas audit (geofence, integritas perangkat, kesegaran request, skema WFO/WFA/WFH) selesai.
 
-## Cold start (Docker)
+## Quick Start (Docker)
 
 ```bash
 docker compose up -d --build
@@ -12,64 +13,140 @@ docker compose up -d --build
 - Frontend: http://localhost:8080
 - API: http://localhost:3000/api
 - Swagger: http://localhost:3000/docs
+- Health: http://localhost:3000/api/health
 
-Database otomatis dibuat (`DB_SYNC=true`) dan di-seed idempotent saat start (bisa dimatikan dengan `SEED_ON_STARTUP=false`).
+DB dibuat otomatis (`DB_SYNC=true`) dan di-seed idempotent saat start. Container: `intv_attendance_db`, `intv_attendance_backend`, `intv_attendance_frontend`. Volume: `db_data`, `backend_uploads`. Zona waktu backend `Asia/Jakarta` (WIB).
 
-### Akun demo (password semua: `Password123!`)
+## Akun Demo (password semua: `Password123!`)
 
-| Email | Role | Kode | Departemen | Skema Kerja |
-| --- | --- | --- | --- | --- |
-| catherine@hr.co.id | HR_ADMIN (HRD) | HR-002 | HR | WFO |
-| gwenyth@hr.co.id | EMPLOYEE | EMP-005 | HR | WFO |
-| hr@example.com | HR_ADMIN | HR-001 | HR | WFA |
-| employee@example.com | EMPLOYEE | EMP-001 | HR | WFH |
-| budi@example.com | EMPLOYEE | EMP-002 | ENG | WFO |
-| siti@example.com | EMPLOYEE | EMP-003 | OPS | WFA |
-| andi@example.com | EMPLOYEE | EMP-004 | OPS | WFO |
+**Tester utama (wajib ada):**
 
-Login default di form: `catherine@hr.co.id` (HRD). Setelah login, HR_ADMIN diarahkan ke `/monitoring` dan EMPLOYEE ke `/attendance`; route HRD memakai guard role (EMPLOYEE yang membuka halaman HRD mendapat `/403`). Untuk demo portal karyawan (presensi) gunakan `employee@example.com` (atau `siti@example.com`); `gwenyth@hr.co.id` (WFO) dipakai untuk demo halaman placeholder WFO.
+| Email | Role | Kode | Dept | Skema | Catatan |
+| --- | --- | --- | --- | --- | --- |
+| catherine@hr.co.id | HR_ADMIN | HR-002 | HR | WFO | Login default form → `/monitoring` |
 
-### Data seed
-- Departemen: `HR`, `ENG`, `OPS`.
-- Shift: `REG-08` (08:00–17:00), `SPLIT-1` (08:00–12:00), `SPLIT-2` (17:00–21:00), `MALAM-22` (22:00–06:00, cross-day).
-- Roster 7 hari (hari ini ± 3): reguler Senin–Sabtu, Minggu OFF, demo multi-shift (`employee@example.com`), demo cross-day (`siti@example.com`), demo cuti terjadwal (`budi@example.com`).
-- Demo presensi (bila tabel `attendances` kosong): PRESENT, LATE (+12m), cross-day (+1d), ABSENT beserta `attendance_logs` dan 1 foto contoh `uploads/seed-wfh-proof.jpg`.
-- Profil karyawan menyimpan lokasi titik GIS pada kolom MySQL `employees.location` (`POINT SRID 4326`, latitude–longitude). API memakai `latitude`/`longitude`; form karyawan punya input koordinat, tombol "Gunakan lokasi saat ini" (geolocation browser), dan pratinjau peta OpenStreetMap. Catherine (`-6.2088, 106.8456`) dan Gwenyth (`-6.2115, 106.8472`) sudah diberi lokasi contoh.
-- Profil karyawan juga menyimpan `work_arrangement` (`ENUM('WFO','WFA','WFH')`, default `WFH`; lihat tabel akun demo). Nilai ini ditampilkan di halaman Karyawan (kolom + filter), `GET /api/attendance/my-today`, modal detail Monitoring, dan disalin sebagai snapshot ke `attendance_logs.work_arrangement` setiap tap. Sejak placeholder WFO aktif, skema kerja `WFO` belum dapat memakai portal presensi mandiri: halaman `/attendance` hanya menampilkan caption *"WFO attendance belum ada, sedang dalam perbaikan, hanya bisa WFH saja."* dan `POST /api/attendance/punch` menolak dengan `400` (`raw_payload.reason=WORK_ARRANGEMENT_UNAVAILABLE`, `attendances` tidak berubah). `WFH`/`WFA` tetap dapat melakukan presensi; aturan geofence tetap informatif.
+**Cadangan karyawan:**
 
-Reset total data: `docker compose down -v && docker compose up -d --build`.
+| Email | Role | Kode | Dept | Skema | Skenario |
+| --- | --- | --- | --- | --- | --- |
+| employee@example.com | EMPLOYEE | EMP-001 | HR | WFH | Presensi WFH penuh + multi-shift |
+| siti@example.com | EMPLOYEE | EMP-003 | OPS | WFA | Shift cross-day `MALAM-22` |
+| budi@example.com | EMPLOYEE | EMP-002 | ENG | WFO | Cuti terjadwal + guard WFO |
+| andi@example.com | EMPLOYEE | EMP-004 | OPS | WFO | Guard WFO (punch ditolak 400) |
+| gwenyth@hr.co.id | EMPLOYEE | EMP-005 | HR | WFO | Placeholder WFO |
+| hr@example.com | HR_ADMIN | HR-001 | HR | WFA | HRD cadangan |
 
-## Fase 0, 1 & 2 API (ringkas)
+Aturan: HRD → Catherine (utama) / hr@example.com (cadangan). Karyawan presensi → employee@example.com (utama) / siti@example.com (cross-day). Karyawan WFO → gwenyth/budi/andi.
+
+HR_ADMIN diarahkan ke `/monitoring`, EMPLOYEE ke `/attendance`. Route HRD pakai guard role (EMPLOYEE dapat `/403`).
+
+Reset total: `docker compose down -v && docker compose up -d --build`.
+
+## Setup (Docker → Migrate → Seeding)
+
+**1. Env**
+```bash
+cp .env.example .env
+```
+Wajib terisi: `MYSQL_ROOT_PASSWORD`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`, `DB_PORT`, `PORT`, `FRONTEND_PORT`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `VITE_API_BASE_URL`, `DB_SYNC`.
+
+**2. Jalankan stack**
+```bash
+docker compose up -d --build
+docker compose ps
+docker compose logs -f backend
+```
+Backend menunggu `db` healthy (`service_healthy`) sebelum start.
+
+**3. Migrasi**
+- Dev (default): `DB_SYNC=true` → TypeORM `synchronize` otomatis. Tidak perlu langkah manual.
+- Produksi: set `DB_SYNC=false`, lalu:
+```bash
+docker compose exec backend npm run migration:run
+docker compose exec backend npm run migration:revert   # rollback
+```
+
+**4. Seeding**
+- Default: seed idempotent otomatis saat backend start (tidak butuh langkah manual).
+- Untuk mematikan: tambahkan `SEED_ON_STARTUP: "false"` di env `backend` pada `docker-compose.yml` (belum ada di compose saat ini), lalu restart. Setelah itu seeding manual:
+```bash
+docker compose exec backend npm run seed
+```
+Seed berisi: departemen HR/ENG/OPS, shift REG-08 / SPLIT-1 / SPLIT-2 / MALAM-22, roster 7 hari, akun demo, dan presensi contoh bila `attendances` kosong.
+
+**5. Verifikasi**
+```bash
+curl http://localhost:3000/api/health
+# buka http://localhost:8080 → login catherine@hr.co.id
+```
+
+**6. Reset**
+```bash
+docker compose down -v && docker compose up -d --build
+```
+(menghapus volume `db_data` + `backend_uploads`)
+
+## Data Seed
+
+- Departemen: HR, ENG, OPS.
+- Shift: `REG-08` (08–17), `SPLIT-1` (08–12), `SPLIT-2` (17–21), `MALAM-22` (22–06, cross-day).
+- Roster 7 hari (hari ini ± 3): reguler Sen–Sab, Minggu OFF; demo multi-shift (`employee@example.com`), cross-day (`siti@example.com`), cuti (`budi@example.com`).
+- Presensi demo (bila kosong): PRESENT, LATE (+12m), cross-day (+1d), ABSENT + `attendance_logs` + 1 foto `uploads/seed-wfh-proof.jpg` (tersimpan di volume `backend_uploads`).
+- Lokasi karyawan: kolom MySQL `employees.location` (`POINT SRID 4326`). API pakai `latitude`/`longitude`. Catherine (-6.2088, 106.8456), Gwenyth (-6.2115, 106.8472).
+- `work_arrangement` (`ENUM('WFO','WFA','WFH')`, default `WFH`): tampil di halaman Karyawan, `my-today`, modal Monitoring, dan di-snapshot ke `attendance_logs.work_arrangement` tiap tap.
+- Karyawan WFO belum bisa presensi mandiri: halaman `/attendance` hanya caption *"WFO attendance belum ada, sedang dalam perbaikan, hanya bisa WFH saja."*; `POST /api/attendance/punch` → `400 WORK_ARRANGEMENT_UNAVAILABLE`. WFH/WFA tetap jalan.
+
+## API Ringkas
 
 | Endpoint | Akses |
 | --- | --- |
-| `GET/POST/PATCH /api/departments` | `HR_ADMIN` |
-| `GET /api/employees` (pagination/search/filter, termasuk `latitude`/`longitude` & filter `workArrangement`), `POST`, `PATCH /:id` (mendukung `latitude`/`longitude` & `workArrangement`) | `HR_ADMIN` |
-| `GET /api/shifts`, `POST`, `PATCH /:id` (GET juga untuk `EMPLOYEE`) | `HR_ADMIN` / login |
-| `GET /api/schedules?startDate&endDate&departmentId`, `POST /api/schedules/bulk` | `HR_ADMIN` |
-| `GET /api/monitoring/attendances` (view-only, filter), `GET /api/monitoring/attendances/:employeeId/logs?date=` | `HR_ADMIN` |
-| `GET /api/attendance/my-today` (sesi hari ini + carry-over cross-day + `nextAction` `IN`/`OUT` + `punchBlock` guard sesi) | `EMPLOYEE` |
-| `POST /api/attendance/punch` (multipart `photo` wajib, `scheduleId?`, `action?`, `latitude?`/`longitude?`, `accuracy?`, `clientTimestampMs?`, `isNativeGeolocation?`, `reportedPlatform?`, header `Idempotency-Key` & `X-Device-Fingerprint`) | `EMPLOYEE` |
-| `GET /api/attendance/my-history?page&limit` (riwayat pribadi, pagination) | `EMPLOYEE` |
-| `GET /api/health` | publik (cek koneksi DB) |
+| `GET/POST/PATCH /api/departments` | HR_ADMIN |
+| `GET/POST/PATCH /api/employees` (pagination, filter `workArrangement`, `latitude`/`longitude`) | HR_ADMIN |
+| `GET/POST/PATCH /api/shifts` | HR_ADMIN (GET juga EMPLOYEE) |
+| `GET /api/schedules`, `POST /api/schedules/bulk` | HR_ADMIN |
+| `GET /api/monitoring/attendances`, `/:employeeId/logs?date=` | HR_ADMIN (view-only) |
+| `GET /api/attendance/my-today` | EMPLOYEE |
+| `POST /api/attendance/punch` | EMPLOYEE |
+| `GET /api/attendance/my-history` | EMPLOYEE |
+| `GET /api/health` | publik |
 
-Catatan:
-- Tidak ada endpoint ubah/hapus pada data presensi (`/api/monitoring/*` view-only).
-- Guard skema kerja hanya berlaku untuk punch self-service karyawan (`source=WEB_WFH`) dan hanya untuk `WFO`; core `punchForEmployee` dengan `source=HRD_MANUAL` di masa depan tetap dapat memanggil tanpa guard ini. Kegagalan guard tetap diaudit sebagai log `FAILED` (`WORK_ARRANGEMENT_UNAVAILABLE`).
-- **Guard sesi punch (berlaku untuk semua source punch)**: (a) **paralel multi-sesi** — `Clock-In` ditolak `409 PARALLEL_SESSION_ACTIVE` selama ada sesi lain yang sudah Clock-In tetapi belum Clock-Out (pesan meminta karyawan Clock-Out sesi tersebut lebih dulu); Clock-Out sesi terbuka tetap diizinkan. (b) **jendela shift kedaluwarsa** — `Clock-In` maupun `Clock-Out` ditolak `400 SESSION_EXPIRED` bila jam server sudah melewati jam akhir shift (`end_time`; shift cross-day berakhir `+1d`), dengan arahan menghubungi HRD. Portal HRD masih view-only sehingga belum ada override/koreksi manual: bila karyawan lupa Clock-Out sampai lewat jendela, record tetap terbuka dan Clock-In sesi lain ikut terblokir guard paralel. Kedua penolakan hanya menambah `attendance_logs` `FAILED` (`reason` di atas) tanpa mengubah `attendances`. `GET /api/attendance/my-today` menyertakan `punchBlock: { reason, message, relatedScheduleId?, relatedShiftCode? } | null` per sesi (memakai guard yang sama) sehingga frontend menonaktifkan tombol punch sesi terkait, menampilkan banner warning `.notice-warning` di atas daftar jadwal plus teks peringatan di kartu sesi, dan menolak membuka modal punch untuk sesi ber-`punchBlock`.
-- `DB_SYNC=true` hanya untuk dev/cold start; produksi gunakan migration.
-- Zona waktu container diset `Asia/Jakarta` (WIB); semua waktu absensi memakai jam server.
-- Tabel frontend memakai komponen reusable `frontend/src/components/common/DataTable.tsx` + `Pagination.tsx` (pagination server-side via `page`/`limit`, opsi 10/25/50 baris) — dipakai halaman Karyawan, Monitoring, dan Riwayat Absensi karyawan.
-- **Portal karyawan (`/attendance`)**: jadwal hari ini, tombol smart `Clock-In`/`Clock-Out` dengan modal foto bukti WFH (JPG/JPEG/PNG/WEBP, maks. 5 MB, sanitasi/kompresi sharp), geolocation opsional, jam server WIB, dan riwayat pribadi bertema hangat (PRD 3.3/3.4 via class `.theme-employee`). Karyawan `WFO` (mis. `gwenyth@hr.co.id`) hanya melihat halaman kosong dengan caption *"WFO attendance belum ada, sedang dalam perbaikan, hanya bisa WFH saja."* (jadwal, tombol punch, dan riwayat disembunyikan; riwayat tidak dimuat). Payload login & `GET /api/auth/me` kini menyertakan `workArrangement` agar status ini diketahui tanpa menunggu `my-today`; polling `my-today` tetap berjalan sehingga halaman pulih otomatis bila HRD mengubah skema kerja menjadi `WFH`/`WFA`.
-- **Smart punch**: server membaca jadwal & presensi terbaru; status `PRESENT`/`LATE` + `late_minutes` dihitung dari `start_time + grace_late_minutes`, `actual_work_minutes` dihitung saat clock-out. Multi-shift membuat baris `attendances` baru per `schedule_id` (BR-02); shift cross-day kemarin yang masih aktif/terbuka ikut tampil sebagai carry-over dan clock-out tetap terikat pada `attendance_date` tanggal mulai shift (BR-03).
-- **Idempotency & race**: klien mengirim `Idempotency-Key` (header atau field form) dan menonaktifkan tombol saat in-flight. Replay key yang sama mengembalikan hasil tersimpan (`idempotent: true`) tanpa menggandakan log. Semua punch diserialisasi dengan row lock `employees` + `FOR UPDATE` baris `attendances` + unique `schedule_id`; jika state terbaru sudah diproses proses lain (mis. HRD manual punch di masa depan), permintaan ditolak `409` dan **hanya** menambah `attendance_logs` gagal (`raw_payload.result=FAILED`, `reason=RACE_CONFLICT/SESSION_COMPLETED/...`) tanpa mengubah `attendances`. Core `AttendanceService.punchForEmployee` siap dipakai ulang untuk `source: HRD_MANUAL` (guard sesi paralel/kedaluwarsa tetap berlaku untuk semua source).
-- **Utilitas audit (`AttendanceUtilityService`)**: logika domain stateless (kesegaran permintaan `analyzeRequestFreshness`, guard jendela shift `analyzePunchWindow`, guard paralel `analyzeParallelMultiAttendance`, komposisi `analyzeSessionBlock`, geofence, integritas perangkat web) dipisah di `backend/src/modules/attendances/attendance-utility.service.ts` dengan konstanta radius geofence **100 m**, akurasi GPS maks **250 m**, dan jendela replay **60 detik**. Audit bersifat **non-blocking** (tidak mengubah `attendances.status`/`late_minutes`), kecuali `clientTimestampMs` yang dikirim dan berselisih > 60 detik dari jam server → `400 EXPIRED_REQUEST` + log `FAILED` (replay lookup tetap dijalankan sebelum cek ini agar retry jaringan mengembalikan snapshot lama; frontend mengirim waktu yang sudah dikompensasi offset `serverTime`).
-- **Struktur modul presensi**: `attendances.service.ts` kini orkestrator (`my-today`, `my-history`, `punchAsEmployee`, `punchForEmployee`, `applyPunch`, helper input). Domain sesi + pemilihan/guard ada di `attendance-session.service.ts`, guard murni di `attendance-utility.service.ts`, audit di `attendance-audit.service.ts`, baca/tulis `attendance_logs` (replay idempotency, log sukses/gagal) di `attendance-log.service.ts`, tipe bersama di `attendance-punch.types.ts`, dan helper murni (`computeNextAction`, `compareSessions`, `distanceToStart`, `isDuplicateEntryError`, `normalizeFingerprint`) di `attendance-punch.util.ts`. Cabang `ALREADY_CLOCKED_IN`/`DUPLICATE_REQUEST` yang tidak terpakai dihapus karena duplikasi per sesi sudah dijaga state machine + unique `schedule_id`.
-- **Kolom audit baru di `attendance_logs`** (terisi untuk log SUCCESS maupun FAILED): `work_arrangement` (snapshot skema kerja), `gps_accuracy_m`, `geofence_status` (`VALID`/`OUT_OF_RADIUS`/`LOW_GPS_ACCURACY`/`NO_REGISTERED_POINT`), `geofence_distance_m` (Haversine), `audit_status` (`FLAGGED` bila perangkat mencurigakan, selain itu status geofence), `audit_flags` (JSON array: `DEVICE_SHARED_ACROSS_ACCOUNTS`, `MODIFIED_GEOLOCATION_API`, `USER_AGENT_MISMATCH`, status geofence non-VALID), `device_fingerprint` + index `(device_fingerprint, punched_at)`. Meta mentah (`clientTimestampMs`, `reportedPlatform`, `isNativeGeolocation`, `userAgent`, `accuracy`) dan ringkasan audit juga tersimpan di `raw_payload.audit`. Log lama/sebelum perubahan tetap valid dengan kolom audit `NULL`.
-- **Frontend audit**: `frontend/src/lib/device.ts` menghasilkan fingerprint perangkat persisten (`localStorage`), platform (`navigator.platform`), dan heuristik geolocation native; `PunchModal` mengirim `accuracy`, `clientTimestampMs` (terkoreksi `serverTime`), `isNativeGeolocation`, `reportedPlatform`, dan header `X-Device-Fingerprint`, serta menampilkan `±akurasi`. `AttendanceDetailModal` menampilkan skema kerja karyawan dan ringkasan audit per log (badge status, jarak, akurasi, flag, fingerprint ringkas). Form karyawan memiliki select Skema Kerja (WFO/WFA/WFH).
-- **Perubahan skema**: dengan `DB_SYNC=true`, TypeORM `synchronize` menambahkan kolom/enum/index baru saat backend restart. Untuk data demo yang bersih (termasuk `work_arrangement` pada akun seed), gunakan `docker compose down -v && docker compose up -d --build`.
+**Punch payload**: multipart `photo` (wajib), `scheduleId?`, `action?`, `latitude?`/`longitude?`, `accuracy?`, `clientTimestampMs?`, `isNativeGeolocation?`, `reportedPlatform?`; header `Idempotency-Key` + `X-Device-Fingerprint`.
 
-## Dev lokal
+## Catatan Penting
+
+- Presensi read-only (tidak ada endpoint ubah/hapus).
+- Guard WFO hanya untuk punch self-service (`source=WEB_WFH`). Kegagalan tetap diaudit (`FAILED`, `WORK_ARRANGEMENT_UNAVAILABLE`).
+- **Guard sesi (semua source):**
+  - `409 PARALLEL_SESSION_ACTIVE` — Clock-In ditolak selama ada sesi lain terbuka. Clock-Out sesi terbuka tetap boleh.
+  - `400 SESSION_EXPIRED` — Clock-In/Out ditolak bila jam server lewat `end_time` (cross-day berakhir +1d). HRD belum punya override.
+  - Keduanya hanya menambah `attendance_logs` `FAILED` tanpa mengubah `attendances`.
+  - `my-today` kirim `punchBlock: { reason, message, relatedScheduleId?, relatedShiftCode? } | null` per sesi → frontend nonaktifkan tombol + banner warning.
+- **Smart punch**: `PRESENT`/`LATE` + `late_minutes` dari `start_time + grace_late_minutes`; `actual_work_minutes` dihitung saat Clock-Out. Multi-shift → baris `attendances` baru per `schedule_id`. Cross-day carry-over tampil dan Clock-Out ikut `attendance_date` tanggal mulai shift.
+- **Idempotency**: klien kirim `Idempotency-Key`; replay key sama mengembalikan snapshot lama (`idempotent: true`). Punch diserialisasi via row lock + unique `schedule_id`; race → `409` + log `FAILED` (`RACE_CONFLICT`/`SESSION_COMPLETED`).
+- **Audit non-blocking** (`AttendanceUtilityService`): geofence 100 m, akurasi GPS maks 250 m, jendela replay 60 detik. `clientTimestampMs` selisih > 60 detik dari server → `400 EXPIRED_REQUEST`.
+- **Kolom audit di `attendance_logs`**: `work_arrangement`, `gps_accuracy_m`, `geofence_status`, `geofence_distance_m`, `audit_status`, `audit_flags` (JSON), `device_fingerprint`. Flags: `DEVICE_SHARED_ACROSS_ACCOUNTS`, `MODIFIED_GEOLOCATION_API`, `USER_AGENT_MISMATCH`, status geofence non-VALID.
+- **Frontend**: `frontend/src/lib/device.ts` (fingerprint persisten, platform, heuristik native geo). `PunchModal` kirim `accuracy`, `clientTimestampMs` (terkoreksi offset), `isNativeGeolocation`, `reportedPlatform`, header `X-Device-Fingerprint`. Tabel pakai `DataTable.tsx` + `Pagination.tsx`.
+- Zona waktu container: `Asia/Jakarta` (WIB). Semua waktu pakai jam server.
+- `DB_SYNC=true` hanya untuk dev. Produksi pakai migration.
+- Schema berubah: restart backend untuk sync, atau `down -v` untuk data demo bersih.
+
+## Troubleshooting
+
+| Gejala | Solusi |
+| --- | --- |
+| Port bentrok | ubah `FRONTEND_PORT`/`PORT`/`DB_PORT` di `.env` |
+| Backend gagal connect DB | di Docker host = `db:3306`; dev lokal `DB_HOST=localhost` |
+| Backend restart loop menunggu DB | cek `docker compose logs db`; healthcheck butuh `MYSQL_ROOT_PASSWORD` benar |
+| Data demo tidak muncul | pastikan seed tidak dimatikan; atau reset `down -v` |
+| Kolom/enum baru tidak ada | jalankan `migration:run` atau set `DB_SYNC=true` |
+| Foto gagal dimuat | pastikan same-origin via Vite/nginx; backend set CORP cross-origin untuk `/uploads/*` |
+| Upload hilang setelah rebuild | foto ada di volume `backend_uploads`; jangan `down -v` kecuali reset |
+| `409 PARALLEL_SESSION_ACTIVE` | Clock-Out sesi terbuka dulu |
+| `400 SESSION_EXPIRED` | hubungi HRD (belum ada override) |
+| `400 WORK_ARRANGEMENT_UNAVAILABLE` | pakai akun WFH/WFA, atau ubah skema via HRD |
+| EMPLOYEE buka `/monitoring` → `/403` | pakai akun HR_ADMIN |
+
+## Dev Lokal
 
 ```bash
 # backend
@@ -79,6 +156,31 @@ cd backend && npm install && npm run start:dev
 cd frontend && npm install && npm run dev
 ```
 
-Backend membaca `backend/.env` (DB di `localhost:3306`). Frontend membaca `frontend/.env` (`VITE_API_BASE_URL=http://localhost:3000/api`).
+## Environment
 
+Semua config di `.env` root (contoh: `.env.example`). Tidak ada `backend/.env` atau `frontend/.env`.
 
+| Kunci | Dipakai di compose | Keterangan |
+| --- | --- | --- |
+| `MYSQL_ROOT_PASSWORD` | db | root MySQL |
+| `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD` | db, backend | kredensial app |
+| `DB_PORT` | db (host port) | di jaringan internal backend tetap `db:3306` |
+| `DB_SYNC` | backend (default `true`) | `false` untuk produksi + migration |
+| `PORT` | backend (default 3000) | port host |
+| `JWT_SECRET`, `JWT_EXPIRES_IN` | backend | auth |
+| `FRONTEND_PORT` | frontend (default 8080) | port host |
+| `VITE_API_BASE_URL` | frontend build-arg | default `/api` (same-origin) |
+| `SEED_ON_STARTUP` | **belum di-wire** | tambahkan ke env `backend` bila ingin mematikan seed |
+| `MAX_UPLOAD_MB` | **belum di-wire** | tambahkan ke env `backend` bila perlu override |
+
+- Backend baca root `.env` via `ConfigModule` (`envFilePath: ['.env', '../.env']`). Di Docker variabel disuntik `docker-compose.yml`.
+- Vite baca root `.env` via `envDir` di `frontend/vite.config.ts`; build Docker pakai build-arg `VITE_API_BASE_URL`.
+- API & gambar pakai URL relatif same-origin (`/api`, `/uploads`) → diproksikan Vite dev server / nginx container. Backend set `Cross-Origin-Resource-Policy: cross-origin` untuk `/uploads/*`.
+```
+
+**Perubahan vs versi sebelumnya (sesuai compose Anda):**
+- Hapus klaim `SEED_ON_STARTUP=false` bisa langsung dipakai — sekarang ditandai **belum di-wire** di compose; ada instruksi cara menambahkannya.
+- Tambah info container name + volume (`db_data`, `backend_uploads`) dan catatan upload hilang bila `down -v`.
+- Environment table diubah jadi kolom "dipakai di compose" + tandai `SEED_ON_STARTUP` & `MAX_UPLOAD_MB` belum di-wire.
+- Troubleshooting tambah baris healthcheck DB dan upload volume.
+- Setup langkah 1 sebut daftar key wajib `.env` sesuai compose.

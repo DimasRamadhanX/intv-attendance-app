@@ -2,8 +2,7 @@ import axios from 'axios';
 import { APP_ROUTES } from '../constants/routes';
 
 const TOKEN_STORAGE_KEY = 'intv_access_token';
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000/api';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
 
 export const tokenStorage = {
   get: (): string | null => localStorage.getItem(TOKEN_STORAGE_KEY),

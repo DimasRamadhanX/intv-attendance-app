@@ -91,3 +91,22 @@ export function formatDayLabel(date: string): string {
     month: '2-digit',
   });
 }
+
+export function currentWeekRange(base: Date = new Date()): {
+  start: string;
+  end: string;
+} {
+  const day = base.getDay(); // 0 = Minggu, 1 = Senin, ...
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+
+  const monday = new Date(base);
+  monday.setDate(base.getDate() + diffToMonday);
+
+  const sunday = new Date(monday);
+  sunday.setDate(monday.getDate() + 6);
+
+  return {
+    start: toDateInput(monday),
+    end: toDateInput(sunday),
+  };
+}
