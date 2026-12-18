@@ -10,7 +10,8 @@ import { BulkScheduleDto } from '../dto/bulk-schedule.dto';
 import { QueryScheduleDto } from '../dto/query-schedule.dto';
 import { EmployeeSchedule } from '../entities/employee-schedule.entity';
 
-const MAX_RANGE_DAYS = 31;
+const MAX_RANGE_DAYS = 365; 
+// PKWT skenario dasar
 const DAY_IN_MS = 86_400_000;
 
 @Injectable()
