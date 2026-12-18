@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { API_ENDPOINTS } from '../../constants/routes';
-import { dateInputFromToday, formatTime } from '../../lib/format';
+import { dateInputFromToday } from '../../lib/format';
 import { api, getErrorMessage } from '../../lib/api';
 import { ApiEnvelope } from '../../types/api.types';
 import {
@@ -11,6 +11,7 @@ import { Employee, EmployeeListResponse } from '../../types/employee.types';
 import { Shift } from '../../types/shift.types';
 import { DataTable, DataTableColumn } from '../common/DataTable';
 import { Modal } from '../common/Modal';
+import { ShiftPicker } from './ShiftPicker';
 
 const WEEKDAYS = [
   { value: 1, label: 'Sen' },
@@ -224,8 +225,16 @@ export function BulkScheduleModal({ onClose, onSaved }: BulkScheduleModalProps) 
         API_ENDPOINTS.SCHEDULES_BULK,
         payload,
       );
-      const { created, skipped } = response.data.data;
-      onSaved(`Jadwal dibuat: ${created} baris, dilewati: ${skipped} baris.`);
+      const { created, skipped, overwritten = 0 } = response.data.data;
+      const summary: string[] = [];
+      if (created > 0) summary.push(`${created} dibuat`);
+      if (overwritten > 0) summary.push(`${overwritten} ditimpa`);
+      if (skipped > 0) summary.push(`${skipped} dilewati`);
+      onSaved(
+        `Generate jadwal selesai${
+          summary.length > 0 ? ` (${summary.join(', ')})` : ''
+        }.`,
+      );
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -311,43 +320,17 @@ export function BulkScheduleModal({ onClose, onSaved }: BulkScheduleModalProps) 
         {!isOffDay && (
           <div className="field field-full">
             <span>Shift (bisa pilih lebih dari satu)</span>
-            {shiftsLoading ? (
-              <p className="muted">Memuat shift...</p>
-            ) : shifts.length === 0 ? (
-              <p className="muted">Belum ada shift aktif.</p>
-            ) : (
-              <div className="pick-list">
-                {shifts.map((shift) => {
-                  const selected = shiftIds.includes(shift.id);
-                  return (
-                    <label
-                      key={shift.id}
-                      className={`pick-option${selected ? ' is-selected' : ''}`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={selected}
-                        onChange={() =>
-                          setShiftIds((prev) => toggleId(prev, shift.id))
-                        }
-                      />
-                      <span className="pick-option-body">
-                        <span className="pick-option-title">{shift.name}</span>
-                        <span className="pick-option-meta tabular">
-                          {`${shift.code} · (${formatTime(
-                            shift.startTime,
-                          )} - ${formatTime(shift.endTime)}${
-                            shift.isCrossDay ? ', +1 hari' : ''
-                          })`}
-                        </span>
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            )}
+            <ShiftPicker
+              shifts={shifts}
+              selectedIds={shiftIds}
+              onChange={setShiftIds}
+              loading={shiftsLoading}
+              loadingText="Memuat shift..."
+              emptyText="Belum ada shift aktif."
+            />
             <span className="muted">
-              Referensi jam shift ditampilkan di setiap pilihan.
+              Referensi jam shift ditampilkan di setiap pilihan. Jadwal OFF dan
+              shift yang bertentangan akan ditimpa oleh generate terbaru.
             </span>
           </div>
         )}

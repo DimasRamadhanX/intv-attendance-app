@@ -10,6 +10,8 @@ export interface EmployeeSchedule {
   notes: string | null;
   employee: Employee;
   shift: Shift | null;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface BulkSchedulePayload {
@@ -25,4 +27,31 @@ export interface BulkSchedulePayload {
 export interface BulkScheduleResult {
   created: number;
   skipped: number;
+  overwritten: number;
+}
+
+export interface SaveScheduleCellPayload {
+  employeeId: number;
+  workDate: string;
+  isOffDay: boolean;
+  shiftIds?: number[];
+  notes?: string | null;
+}
+
+export interface ScheduleCellResult {
+  entries: EmployeeSchedule[];
+  created: number;
+  updated: number;
+  deleted: number;
+  overwritten: number;
+}
+
+export interface DeleteScheduleCellResult {
+  deleted: number;
+}
+
+export interface UpdateSchedulePayload {
+  shiftId?: number | null;
+  isOffDay?: boolean;
+  notes?: string | null;
 }

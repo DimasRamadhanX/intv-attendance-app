@@ -37,6 +37,8 @@ export const API_ENDPOINTS = {
   SHIFTS: '/shifts',
   SCHEDULES: '/schedules',
   SCHEDULES_BULK: '/schedules/bulk',
+  SCHEDULES_CELL: '/schedules/cell',
+  scheduleById: (id: number) => `/schedules/${id}`,
   MONITORING_ATTENDANCES: '/monitoring/attendances',
   monitoringLogs: (employeeId: number) =>
     `/monitoring/attendances/${employeeId}/logs`,
